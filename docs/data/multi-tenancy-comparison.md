@@ -1,6 +1,6 @@
 # Module 2 — RLS as a second strategy, compared with the discriminator column
 
-Statement §9.2 (module 2): implement RLS in parallel with the chosen multi-tenancy strategy and compare both on the same queries, with isolation tests and measurements. The decision itself is in the README (§4).
+Statement §9.2 (module 2): implement RLS in parallel with the chosen multi-tenancy strategy and compare both on the same queries, with isolation tests and measurements. The decision itself is in [`multi-tenancy.md`](../multi-tenancy.md).
 
 ## 1. The two strategies as implemented
 

@@ -24,7 +24,7 @@ Prerequisites: Node.js 24, `npm ci`, `cp .env.example .env`, `docker compose up 
 | `tests/integration/shared-plane/` | Transactions (actor role, RLS context, isolation level, deadlock/serialization retries) and messaging reliability (retries with back-off, dead-letter, de-duplication) |
 | `tests/support/`, `tests/acceptance/support/` | Helpers (environment, pools, broker, API client, fixtures) |
 
-The test report (which test covers which RF and invariant) is in the README, section 6.
+The test report (which test covers which RF and invariant) is in [`docs/test-report.md`](../docs/test-report.md).
 
 ## Test data and clean-up
 

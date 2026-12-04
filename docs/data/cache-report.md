@@ -1,6 +1,6 @@
 # Availability cache — design, invariant I8 and measurement before/after
 
-Statement §5.6: RF7 is served from Redis; the group decides the key, the scope of each entry and the invalidation policy, sustains invariant I8 with an automated test that books and queries again, and reports what was measured before and after introducing the cache. The design decision, with the alternatives considered, is in the README (§3, "Availability cache").
+Statement §5.6: RF7 is served from Redis; the group decides the key, the scope of each entry and the invalidation policy, sustains invariant I8 with an automated test that books and queries again, and reports what was measured before and after introducing the cache. The design decision, with the alternatives considered, is in [`design.md`](../design.md) ("Availability cache").
 
 ## 1. Design (as built)
 
