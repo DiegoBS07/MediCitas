@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+  Standalone Hive Metastore 3.1.3 configuration (decision D07.4). This file is a template: the
+  hive-metastore image renders /opt/hive/conf/hive-site.xml from it at start-up, replacing each
+  @NAME@ marker with the environment variable of the same name. The password never lives in the
+  repository or in the image (decision D09.5).
+-->
+<configuration>
+  <!-- Metadata backend: database hive_metastore in analytics-postgres (decision D07.2). -->
+  <property>
+    <name>javax.jdo.option.ConnectionURL</name>
+    <value>jdbc:postgresql://@HIVE_METASTORE_DB_HOST@:@HIVE_METASTORE_DB_PORT@/@HIVE_METASTORE_DB_NAME@</value>
+  </property>
+  <property>
+    <name>javax.jdo.option.ConnectionDriverName</name>
+    <value>org.postgresql.Driver</value>
+  </property>
+  <property>
+    <name>javax.jdo.option.ConnectionUserName</name>
+    <value>@HIVE_METASTORE_DB_USER@</value>
+  </property>
+  <property>
+    <name>javax.jdo.option.ConnectionPassword</name>
+    <value>@HIVE_METASTORE_DB_PASSWORD@</value>
+  </property>
+
+  <!-- The schema is created only by schematool (hive-metastore-init), never implicitly. -->
+  <property>
+    <name>metastore.schema.verification</name>
+    <value>true</value>
+  </property>
+  <property>
+    <name>datanucleus.schema.autoCreateAll</name>
+    <value>false</value>
+  </property>
+
+  <!-- Thrift endpoint used by Spark jobs and the Spark Thrift Server (internal network only). -->
+  <property>
+    <name>metastore.thrift.port</name>
+    <value>9083</value>
+  </property>
+
+  <!-- Default location of managed databases; every warehouse table is external with an explicit
+       LOCATION under /opt/medicitas/lake (contracts C1, C2 and C6). -->
+  <property>
+    <name>metastore.warehouse.dir</name>
+    <value>/opt/medicitas/lake/main/warehouse</value>
+  </property>
+
+  <!-- Spark's Hive 2.3 client does not use the notification API; skip its authorization check. -->
+  <property>
+    <name>metastore.metastore.event.db.notification.api.auth</name>
+    <value>false</value>
+  </property>
+</configuration>

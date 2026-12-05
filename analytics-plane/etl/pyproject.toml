@@ -1,0 +1,35 @@
+# MediCitas analytics package (extractor + PySpark jobs). Installed into the Airflow image at build
+# time (analytics-plane/docker/airflow/Dockerfile). Every dependency is pinned to an exact version
+# (Etapa 0, step 0.3); see analytics-plane/README.md, "Versiones fijadas", for the justification.
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "medicitas-analytics"
+version = "0.1.0"
+description = "MediCitas analytics plane: batch extraction, PySpark ETL and warehouse publication."
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  # Same version as the Spark distribution of the Thrift Server image (apache/spark:3.5.10).
+  "pyspark==3.5.10",
+  # Py4J bundled with Spark 3.5.10 (python/lib/py4j-0.10.9.7-src.zip); pinned to the same version.
+  "py4j==0.10.9.7",
+  # OLTP extractor and control database (server-side cursors, REPEATABLE READ snapshots).
+  "psycopg[binary]==3.3.9",
+  # HiveServer2 client for the Spark Thrift Server (gate lock/unlock, REFRESH TABLE, indicators).
+  "PyHive==0.7.0",
+  "thrift==0.25.0",
+  "thrift-sasl==0.4.3",
+  "pure-sasl==0.6.2",
+  # Superset REST API (cache invalidation after each publication).
+  "requests==2.34.2",
+]
+
+[project.optional-dependencies]
+test = [
+  "pytest==9.2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
