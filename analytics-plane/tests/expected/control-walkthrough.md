@@ -1,6 +1,6 @@
 # Conjunto de control — derivación manual de los valores esperados
 
-> Paso 10.2 de la trazabilidad (D10.3). Todos los valores de `indicators.yaml` se derivan aquí **a mano**, fila por fila, desde los registros escritos en `tests/fixtures/control/source/`, sin ejecutar código del ETL. **Autor:** agente de implementación (Etapa 10). **Revisión cruzada obligatoria:** pendiente; un integrante distinto del autor debe revisar este documento y registrar su nombre en el Message de la Etapa 10.
+> Paso 10.2 de la trazabilidad (D10.3). Todos los valores de `indicators.yaml` se derivan aquí **a mano**, fila por fila, desde los registros escritos en `tests/fixtures/control/source/`, sin ejecutar código del ETL. **Autor:** agente de implementación (Etapa 10). **Revisión cruzada:** Diego Bonilla Solano (I1), 2026-12-06, sin cambios en los valores esperados. Antes, el agente comparó cada registro de las fuentes con las secciones 2–9, y cada fórmula con la sección 6.8 de la decisión, sin encontrar diferencias.
 
 ## 1. Datos y procedimiento
 

@@ -1,4 +1,70 @@
+
+ RUN  v4.1.12 /repo
+
+ ✓  unit  application-plane/user-management-orchestrator/tests/unit/provisioning.test.ts (5 tests) 5ms
+ ✓  unit  application-plane/appointment-orchestrator/tests/unit/booking-saga.test.ts (5 tests) 5ms
+ ✓  unit  control-plane/onboarding-orchestrator/tests/unit/onboarding.test.ts (2 tests) 4ms
+ ✓  unit  application-plane/api-gateway/tests/unit/route-table.test.ts (4 tests) 7ms
+ ✓  unit  application-plane/catalog-service-management/tests/unit/catalog-domain.test.ts (3 tests) 6ms
+ ✓  unit  application-plane/user-management/tests/unit/user-domain.test.ts (5 tests) 4ms
+ ✓  unit  shared-plane/kernel/tests/errors.test.ts (13 tests) 5ms
+ ✓  unit  shared-plane/identity/tests/tenant-context.test.ts (12 tests) 5ms
+ ✓  unit  shared-plane/identity/tests/permissions.test.ts (15 tests) 4ms
+ ✓  unit  control-plane/tenant-management/tests/unit/tenant-domain.test.ts (5 tests) 24ms
+ ✓  unit  application-plane/scheduler-management/tests/unit/scheduler-domain.test.ts (5 tests) 6ms
+ ✓  unit  shared-plane/observability/tests/logger.test.ts (3 tests) 109ms
+ ✓  unit  shared-plane/messaging/tests/topology.test.ts (5 tests) 6ms
+ ✓  unit  shared-plane/messaging/tests/envelope.test.ts (4 tests) 9ms
+ ✓  unit  shared-plane/runtime/tests/runtime.test.ts (7 tests) 8ms
+
  Test Files  15 passed (15)
       Tests  93 passed (93)
+   Start at  18:41:11
+   Duration  570ms (transform 2.17s, setup 0ms, import 3.40s, tests 208ms, environment 1ms)
+
+JUNIT report written to /evidence/vitest-unit.xml
+
+ RUN  v4.1.12 /repo
+
+ ✓  integration  tests/acceptance/appointment-lifecycle.test.ts (17 tests) 3159ms
+     ✓ changes a role, deactivates the user and Keycloak stops issuing tokens to them  1513ms
+ ✓  integration  tests/acceptance/tenant-isolation.test.ts (11 tests) 1450ms
+     ✓ cancel, reschedule, outcome, note, patient update, schedule, block removal and user deactivation from clinic 2  303ms
+ ✓  integration  tests/contract/contracts.test.ts (9 tests) 1733ms
+     ✓ granted → 201 + Location; slot already taken → 409; invalid request → 400/422/404  613ms
+ ✓  integration  tests/acceptance/availability-cache.test.ts (6 tests) 9686ms
+     ✓ cancel and reschedule free the slot immediately and visibly (I7)  351ms
+     ✓ a calendar block and a catalog duration change are visible at once  601ms
+     ✓ replays an AvailabilityChanged event twice (same messageId) and an older one after a newer booking  1941ms
+     ✓ answers X-Cache: BYPASS with correct data while Redis is down, and caches again once it is back  6029ms
+ ✓  integration  tests/acceptance/audit.test.ts (11 tests) 1286ms
+     ✓ records the read of the patient record and the contact update with the request correlation id  325ms
+ ✓  integration  tests/acceptance/authorization.test.ts (9 tests) 676ms
+ ✓  integration  tests/acceptance/invariants.test.ts (9 tests) 3061ms
+     ✓ rejects overlapping starts with 409 SLOT_TAKEN and accepts the adjacent slot (half-open interval)  475ms
+     ✓ rejects starts outside the weekly blocks, misaligned, in the past or inside a calendar block (422)  717ms
+     ✓ keeps the stored interval when the service duration changes later; a reschedule takes the duration from the service again  703ms
+ ✓  integration  tests/acceptance/resilience.test.ts (4 tests) 55988ms
+     ✓ completes the booking once catalog-service-management comes back within the saga deadline  7582ms
+     ✓ compensates when the participant stays down past the deadline: nothing booked, slot free, late reply ignored  26110ms
+     ✓ keeps local writes working through the outbox, delivers their events afterwards and the services reconnect  8454ms
+     ✓ the gateway keeps validating already issued tokens with its cached keys and reports degraded readiness  13384ms
+ ✓  integration  tests/integration/shared-plane/messaging-reliability.test.ts (6 tests) 4534ms
+     ✓ delivers a confirmed message once and ACKs it after the handler resolves  616ms
+     ✓ retries transient failures through the delayed tiers, then succeeds  691ms
+     ✓ dead-letters after the retry budget and calls onExhausted (e.g. to send a failed reply)  858ms
+     ✓ dead-letters permanent failures immediately (no retry)  830ms
+     ✓ rejects invalid envelopes, spoofed producers, forbidden actors and unknown versions before the handler  1256ms
+ ✓  integration  tests/concurrency/last-slot-race.test.ts (9 tests) 3937ms
+     ✓ round 2: exactly one booking is granted, the other gets 409 SLOT_TAKEN  310ms
+     ✓ one patient booked at the same time with two professionals: one wins, the other gets 409 PATIENT_OVERLAP (I2)  799ms
+     ✓ two reschedules into the same free slot: one succeeds atomically, the other keeps its original booking (RF10)  467ms
+ ✓  integration  tests/integration/shared-plane/database-transaction.test.ts (7 tests) 261ms
+
  Test Files  11 passed (11)
       Tests  98 passed (98)
+   Start at  18:41:12
+   Duration  89.80s (transform 237ms, setup 47ms, import 834ms, tests 85.77s, environment 1ms)
+
+JUNIT report written to /evidence/vitest-integration.xml
+VITEST_UNIT_EXIT=0 VITEST_INTEGRATION_EXIT=0
