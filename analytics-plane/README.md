@@ -379,3 +379,75 @@ docker compose run --rm analytics-tests pytest tests/integration/test_oltp_extra
 
 - **Etapa 4:** el extractor lee con `sch_etl_extractor` / `cat_etl_extractor` y debe calificar las tablas o confiar en el `search_path` del rol. Las sesiones ya son de solo lectura, así que `BEGIN ISOLATION LEVEL REPEATABLE READ` basta (no hace falta `READ ONLY`). El corte usa `change_xid >= xmin` del snapshot anterior, y `change_xid` es `xid8`: las pruebas lo leen como `change_xid::text` y lo comparan en SQL. `statement_timeout = 120s` limita cada sentencia, no la transacción completa.
 - **Etapa 12:** anotar en `changes-from-stage-1.md` los cambios de esta etapa (Message de la Etapa 3 en la trazabilidad).
+
+## Etapa 4 — Extractor, protocolo de lotes y base de control
+
+Extracción por lotes del OLTP a la zona cruda, con corte por snapshot (D02.1), protocolo de lote completo y recuperable (D02.5) y checkpoint transaccional en `analytics_control` (D02.6). El extractor solo serializa; no transforma valores (D02.3).
+
+### Código (pasos 4.1–4.6)
+
+| Capa | Módulo | Responsabilidad |
+|---|---|---|
+| `config/` | `spaces.py`, `lake.py`, `settings.py` | `ExecutionSpace` (C1: esquema de control y bases HMS por espacio), `LakePaths` (todas las rutas de C2), `AnalyticsConfig` inmutable. Los DSN salen de las mismas `AIRFLOW_CONN_*` en JSON que usa el pipeline; `repr` nunca muestra contraseñas |
+| `domain/` | `sources.py`, `batches.py`, `manifest.py` | Las 5 fuentes con sus campos C4 (solo se renombran los `id`), columnas prohibidas, `BatchId` (`<modo>-<UTC>-<xmax>`), estados de `raw_batch`, `Snapshot` y el manifiesto C3 (`schema_version` 1) |
+| `infrastructure/` | `control/repository.py` | `ControlRepository` (psycopg 3). Una transacción por operación; transiciones protegidas con `WHERE status = …`; `mark_validated_and_advance` marca `VALIDATED` y avanza el checkpoint de las 5 fuentes en la **misma** transacción, solo hacia adelante |
+| | `oltp/reader.py`, `oltp/serialization.py` | `REPEATABLE READ READ ONLY` con `pg_current_snapshot()` como primera sentencia, cursores de servidor con `itersize` y sesión en UTC. Serializador JSON explícito: UUID → texto, `timestamptz` → ISO-8601 con offset; `xid8` llega como texto del driver; cualquier otro tipo es un error |
+| | `raw/writer.py`, `raw/inspection.py` | Partes `part-NNNNN.jsonl.gz` (rotación por `extract_rows_per_file`, SHA-256 de los bytes comprimidos, `mtime=0`), `fsync` de archivos y directorios, manifiesto, rename atómico y `discard`. El inspector vuelve a medir conteos y checksums desde disco |
+| | `faults.py` | `FaultInjector` (protocolo), `NoOpFaultInjector` por defecto, `ConfiguredFaultInjector` con sintaxis `punto[:N]`; se rechaza en `main` (`FaultInjectionNotAllowed`) |
+| | `structured_logging.py` | Logs JSON por línea; solo se registran los campos pasados explícitamente (nunca registros ni secretos) |
+| `application/` | `extract_batch.py`, `validate_raw_batch.py` | Casos de uso `ExtractBatch` y `ValidateRawBatch`, con dependencias inyectadas por constructor |
+| `jobs/` | `extract.py`, `validate_raw.py`, `common.py` | Entrypoints delgados y raíz de composición (`build_*`, reutilizada por las pruebas). `umask 002`. Código de salida: 0 éxito, 1 fallo del trabajo (falla inyectada, lote inválido), 2 configuración inválida |
+
+```
+python -m medicitas_analytics.jobs.extract --mode initial|incremental [--env main|test|perf] [--fault-point extract.after_n_rows:100]
+python -m medicitas_analytics.jobs.validate_raw [--mode initial|incremental] [--env …] [--batch-id <id>]
+```
+
+### Protocolo del lote
+
+1. **Recuperación.** Los lotes `WRITING` y los directorios huérfanos de `_incoming` pasan a `ABANDONED` (con la lista de lo borrado en `error`) y se eliminan sus restos: `_incoming/<batch_id>` y los directorios finales que ya se hubieran renombrado.
+2. **Punto de partida.** `initial` lee todo y se rechaza si ya existe un checkpoint. `incremental` lee las citas con `change_xid >= snapshot_xmin` del checkpoint de `appointments`. Las dimensiones se leen completas en cada lote (son pequeñas; el SCD2 de la Etapa 6 detecta los cambios).
+3. **Snapshot.** Citas, clínicas, profesionales y servicios en un único snapshot del scheduler; especialidades desde el catálogo en otra conexión de solo lectura. Se registra `WRITING` con el snapshot, `xmin_from` y `xmin_to = xmin` del snapshot.
+4. **Escritura.** `raw/_incoming/<batch_id>/<source>/part-*.jsonl.gz` con `fsync`, copia del manifiesto C3 completo en cada fuente, punto de falla `extract.before_rename`, rename de cada fuente a `raw/<source>/batch_id=<batch_id>/` con `fsync` del padre, y `COMPLETE` en control (conteos, archivos con SHA-256 y ruta).
+5. **Validación.** Para cada lote `COMPLETE`, en orden de extracción (o solo `--batch-id`): manifiestos legibles e idénticos entre fuentes, coherentes con control (modo, snapshot, ventana, versión de esquema, conteos), y por archivo SHA-256 y número de líneas medidos desde disco. Si todo coincide → `VALIDATED` + checkpoint; si no → `FAILED` con el motivo y el checkpoint no se mueve. Revalidar un lote `VALIDATED` no hace nada (reintentos seguros).
+
+Un lote solo está listo con `COMPLETE`/`VALIDATED` en control. Con 5 fuentes no hay un único rename atómico; el estado en control es la señal de lote completo y el reintento limpia cualquier promoción parcial.
+
+### Decisiones de los desarrolladores tomadas en la Etapa 4 (2026-12-05)
+
+1. Disposición del lote y limpieza de restos tal como se describe arriba (rename por fuente, manifiesto completo en cada fuente, listo solo con `COMPLETE`, el reintento borra los restos).
+2. Las pruebas de CA4 hacen una cancelación real de una cita futura de la semilla (como `sch_clinic_admin`, con motivo sintético).
+3. El número de los puntos de falla va como sufijo: `fault_point=extract.after_n_rows:100` (por defecto 1).
+4. `validate_raw` valida todos los lotes `COMPLETE` en orden (o solo `--batch-id`) y el checkpoint solo avanza.
+
+### Detalles de implementación (sin cambio de arquitectura)
+
+- **Unicidad del `batch_id`.** El extractor no consume xids, así que un reintento inmediato, en el mismo segundo y sin escrituras en el OLTP entre medio, obtiene el mismo `xmax` y el mismo `batch_id` que el intento abandonado (lo detectó la primera corrida de las pruebas). Se mantiene el formato de C2: si el id ya existe en control, el extractor espera al siguiente segundo.
+- Los tamaños de página del cursor (`extract_itersize`, 2000) y de parte (`extract_rows_per_file`, 100 000) son valores por defecto de `AnalyticsConfig`, no variables de entorno nuevas; las pruebas usan 100 y 1000 para cruzar fronteras de página y de parte.
+- Una fuente sin registros (p. ej. un incremental sin citas nuevas) igual tiene un `part-00000.jsonl.gz` vacío, para que todas las fuentes de un lote tengan la misma forma para Spark.
+- Ante cualquier excepción el extractor no limpia en caliente: deja el lote `WRITING` y el siguiente intento lo abandona. Es el mismo camino que una caída real (`SIGKILL`).
+
+### Pruebas (paso 4.7)
+
+| Archivo | Marcadores | Qué prueba |
+|---|---|---|
+| `tests/unit/test_record_serializer.py`, `test_batch_id.py`, `test_batch_manifest.py`, `test_fault_injector.py`, `test_config.py`, `test_raw_zone.py` | — | Serializador, `batch_id`, manifiesto C3, `FaultInjector` (incluido el rechazo en `main`), configuración por espacio y escritor/inspector sobre un lago temporal (rotación de partes, checksum, promoción y descarte de una promoción parcial) |
+| `tests/integration/test_extraction_cut.py` | `e2("E2-2")`, `ca("CA4")` | (1) Una transacción abierta durante el lote k no aparece en k, el checkpoint (`xmin` de k) no pasa su xid y aparece en k+1 con la nueva versión. (2) La cancelación real de una cita aparece en k+1 (sin `cancel_reason` ni actor). (3) Solape: un cambio confirmado con `change_xid ≥ xmin` está en k y se relee en k+1 con la misma versión |
+| `tests/integration/test_extraction_recovery.py` | `e2("E2-3")`, `ca("CA4")` | Fallas en `extract.after_n_rows:250` y `extract.before_rename`, y `SIGKILL` del proceso (`blocking_extraction.py`, doble de prueba de `FaultInjector` que se bloquea tras 1500 filas): el lote queda `WRITING`, nada promovido, sin checkpoint; el reintento lo abandona, borra sus restos y produce un lote `VALIDATED` con todas las filas de origen. También: lote alterado en disco → `FAILED` sin checkpoint, y las restricciones de modo |
+| `tests/integration/test_raw_privacy.py` | `e2("E2-10")` | Cada registro de cada fuente tiene exactamente los campos de C4 y ninguna columna prohibida aparece como clave en partes ni manifiestos |
+
+Las pruebas de integración corren en el espacio `test` (`control_test`, `lake/test`). El fixture `clean_test_space` vacía ese esquema y su zona cruda antes de cada prueba y se niega a tocar otro espacio. `tests/integration/oltp_support.py` reúne los helpers que comparten con las pruebas de la Etapa 3.
+
+### Verificación (criterios de aceptación de la Etapa 4, 2026-12-05)
+
+| Criterio | Resultado |
+|---|---|
+| `docker compose exec airflow-scheduler python -m medicitas_analytics.jobs.extract --mode initial --env main` y luego `validate_raw` | ✅ Ambos con `exit=0`. Lote `initial-20261206T045708Z-4638` `VALIDATED`: snapshot `4638:4638:`, `xmin_to` 4638, conteos appointments 2444 (igual a `count(*)` del OLTP), clinics 5, professionals 31, services 24, specialties 11. Las 5 copias del manifiesto son idénticas; checkpoint de las 5 fuentes en `xmin` 4638. Archivos `airflow:1500` con `rw-rw-r--` |
+| Todas las pruebas de 4.7 | ✅ `docker compose run --rm analytics-tests pytest` → 102 passed (61 unitarias + 41 de integración, incluidas las 32 de la Etapa 3). La suite de integración se repitió dos veces más sin fallos |
+| Inyección de fallas en `main` | ✅ `--fault-point extract.before_rename --env main` → código de salida 2, sin crear lotes |
+| Suite Vitest de la Etapa 1 (no obligatoria: la etapa no toca el OLTP ni el compose; se corrió porque las pruebas cancelan citas reales) | ✅ `npm test`: unit 93/93, integración 98/98 |
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 5:** leer cada fuente desde `raw/<source>/batch_id=<id>/` (con `RawBatchInspector`/`LakePaths`), solo de lotes `VALIDATED` en control. `validate_raw` no crea la fila de `warehouse_apply`; la Etapa 5 debe tratar como pendientes los lotes `VALIDATED` sin aplicación registrada (o crearla al empezar).
+- **Etapa 8:** el DAG pasa el `batch_id` por XCom a `validate_raw --batch-id`. Las fallas de datos (código 1 de `validate_raw`) no deben reintentarse; las de configuración salen con 2. Dos extracciones simultáneas sobre el mismo espacio se abandonarían mutuamente sus lotes `WRITING`: el lease de D06.4 debe envolver `extract`.

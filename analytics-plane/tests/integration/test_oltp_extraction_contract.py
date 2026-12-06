@@ -9,11 +9,9 @@ Every write happens inside a transaction that is rolled back: the tests leave no
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 import psycopg
 import pytest
+from oltp_support import clinic_admin_transaction as _clinic_admin_transaction
 from psycopg import errors
 
 # Contract C4: the only columns each extraction login may read (source column names).
@@ -97,16 +95,6 @@ def _role_attributes(connection: psycopg.Connection) -> tuple[bool, bool]:
     ).fetchone()
 
 
-@contextmanager
-def _clinic_admin_transaction(runtime: psycopg.Connection, tenant_id: str) -> Iterator[psycopg.Connection]:
-    """Tenant-scoped transaction as sch_clinic_admin, set up like the service's withTransaction
-    (shared-plane/kernel/src/db/transaction.ts), and always rolled back."""
-    with runtime.transaction(force_rollback=True):
-        runtime.execute(
-            "SELECT set_config('app.tenant_id', %s, true), set_config('role', 'sch_clinic_admin', true)",
-            (tenant_id,),
-        )
-        yield runtime
 
 
 @pytest.fixture
