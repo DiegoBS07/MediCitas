@@ -257,6 +257,17 @@ class ControlRepository:
             if cursor.rowcount != 1:
                 raise ControlStateError(f"batch {batch_id} is not in state {ApplyStatus.PENDING.value}")
 
+    def batches_ready_to_publish(self) -> list[RawBatchRecord]:
+        """Batches whose staging is complete (``warehouse_apply = STAGED``), in extraction order:
+        the batches a new publication applies (Etapa 6)."""
+        query = sql.SQL(
+            "SELECT {columns} FROM {raw_batch} WHERE status = %s "
+            "AND batch_id IN (SELECT batch_id FROM {apply} WHERE status = %s) ORDER BY created_at, batch_id"
+        ).format(columns=_BATCH_COLUMNS, raw_batch=self._table("raw_batch"), apply=self._table("warehouse_apply"))
+        with self._connect() as conn, conn.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(query, (BatchStatus.VALIDATED.value, ApplyStatus.STAGED.value))
+            return [self._to_record(row) for row in cursor.fetchall()]
+
     def apply_status(self, batch_id: str) -> ApplyStatus | None:
         with self._connect() as conn:
             row = conn.execute(

@@ -8,7 +8,10 @@ the jobs must never run without, whatever that file says:
 - ``spark.sql.session.timeZone=UTC``: timestamps are UTC instants (D03.5);
 - ``spark.sql.legacy.timeParserPolicy=CORRECTED``: an impossible date (``2026-02-30``) is NULL,
   which rule R04 rejects, instead of an upgrade exception that would abort the job;
-- ``spark.ui.enabled=false``: no port is published for a web UI (D09.4), so none is started.
+- ``spark.ui.enabled=false``: no port is published for a web UI (D09.4), so none is started;
+- Parquet rebase modes ``CORRECTED``: ``dim_professional`` stores ``valid_from_utc = 0001-01-01``
+  (D04.6), which Spark 3 refuses to write by default (dates before 1582 in the hybrid calendar).
+  The files are written and read in the proleptic Gregorian calendar, as Spark 3 does natively.
 
 The unit tests build the same session with ``hive=False`` (in-memory catalog, no metastore).
 """
@@ -25,6 +28,10 @@ _REQUIRED_CONF = {
     "spark.sql.session.timeZone": "UTC",
     "spark.sql.legacy.timeParserPolicy": "CORRECTED",
     "spark.ui.enabled": "false",
+    "spark.sql.parquet.datetimeRebaseModeInWrite": "CORRECTED",
+    "spark.sql.parquet.int96RebaseModeInWrite": "CORRECTED",
+    "spark.sql.parquet.datetimeRebaseModeInRead": "CORRECTED",
+    "spark.sql.parquet.int96RebaseModeInRead": "CORRECTED",
 }
 
 

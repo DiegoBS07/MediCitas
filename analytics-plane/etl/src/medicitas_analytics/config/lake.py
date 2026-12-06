@@ -61,11 +61,30 @@ class LakePaths:
     def quarantine_partition(self, batch_id: str) -> Path:
         return self.quarantine_root / f"batch_id={batch_id}"
 
-    # -- later layers (Etapas 6–7) ----------------------------------------------------------------
+    def quarantine_stale_file(self, batch_id: str) -> Path:
+        """R11 ``STALE_VERSION`` rows of a batch (Etapa 6): one file with a fixed name inside the
+        batch's quarantine partition, replaced as a whole on every fact build (idempotent)."""
+        return self.quarantine_partition(batch_id) / "r11-stale-version.parquet"
 
+    def quarantine_scratch(self, batch_id: str) -> Path:
+        """Hidden working directory on the same volume (``rename`` stays atomic); never registered."""
+        return self.quarantine_root / "_r11_scratch" / batch_id
+
+    # -- warehouse publications (Etapas 6–7, decision D05.2) ----------------------------------------
     @property
     def warehouse_root(self) -> Path:
         return self.space_root / "warehouse"
+
+    def warehouse_table(self, table: str) -> Path:
+        return self.warehouse_root / table
+
+    def publication_location(self, table: str, publication_id: str) -> Path:
+        """``warehouse/<table>/pub=<publication_id>/`` of a non-partitioned table."""
+        return self.warehouse_table(table) / f"pub={publication_id}"
+
+    def partition_publication_location(self, table: str, partition_spec: str, publication_id: str) -> Path:
+        """``warehouse/<table>/<column>=<value>/pub=<publication_id>/`` of one partition."""
+        return self.warehouse_table(table) / partition_spec / f"pub={publication_id}"
 
     @property
     def meta_root(self) -> Path:

@@ -16,10 +16,14 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from medicitas_analytics.config.settings import PostgresConnection
+from medicitas_analytics.domain.facts import FactCounts
 from medicitas_analytics.domain.reconciliation import StageCounts
 
 APPLICATION_NAME = "medicitas-analytics-metrics"
 STAGE_TASK = "stage_batch"
+DIMENSIONS_TASK = "build_dimensions"
+FACTS_TASK = "build_facts"
+# Prepared for publication, nothing visible yet (the staging and build tasks of Etapas 5–6).
 STAGED_RUN_STATUS = "STAGED"
 
 
@@ -30,6 +34,29 @@ class StageRunMetrics:
     mode: str
     batch_ids: Sequence[str]
     counts: StageCounts
+    duration_seconds: float
+
+
+@dataclass(frozen=True)
+class DimensionRunMetrics:
+    run_id: str
+    dag_run_id: str | None
+    mode: str
+    batch_ids: Sequence[str]
+    publication_id: str
+    # Inferred members still present in the staged dimensions (D04.8: an alert when they persist).
+    inferred_members: int
+    duration_seconds: float
+
+
+@dataclass(frozen=True)
+class FactRunMetrics:
+    run_id: str
+    dag_run_id: str | None
+    mode: str
+    batch_ids: Sequence[str]
+    publication_id: str
+    counts: FactCounts
     duration_seconds: float
 
 
@@ -65,3 +92,46 @@ class RunMetricsRepository:
                     Jsonb({STAGE_TASK: round(metrics.duration_seconds, 3)}), STAGED_RUN_STATUS,
                 ),
             )
+
+    def record_dimensions(self, metrics: DimensionRunMetrics) -> None:
+        """Columns of the build_dimensions task (Etapa 6)."""
+        self._upsert_build(metrics.run_id, metrics.dag_run_id, metrics.mode, metrics.batch_ids,
+                           metrics.publication_id, {"inferred_members": metrics.inferred_members},
+                           DIMENSIONS_TASK, metrics.duration_seconds)
+
+    def record_facts(self, metrics: FactRunMetrics) -> None:
+        """Columns of the build_facts task (Etapa 6): how the staged appointments were applied."""
+        counts = metrics.counts
+        self._upsert_build(metrics.run_id, metrics.dag_run_id, metrics.mode, metrics.batch_ids,
+                           metrics.publication_id, {
+                               "rows_stale": counts.stale,
+                               "rows_inserted": counts.inserted,
+                               "rows_updated": counts.updated,
+                               "overlap_rows": counts.overlap,
+                               "partitions_affected": counts.partitions_affected,
+                           }, FACTS_TASK, metrics.duration_seconds)
+
+    def _upsert_build(self, run_id: str, dag_run_id: str | None, mode: str, batch_ids: Sequence[str],
+                      publication_id: str, columns: dict[str, int], task: str, duration_seconds: float) -> None:
+        """Inserts the run (status STAGED) or updates only this task's columns: the staging counters
+        and the status already recorded for the run are kept, and a retry replaces, never adds."""
+        names = list(columns)
+        insert_columns = ["run_id", "dag_run_id", "mode", "batch_ids", "publication_id", *names,
+                          "task_durations", "status"]
+        updates = [sql.SQL("{column} = EXCLUDED.{column}").format(column=sql.Identifier(name))
+                   for name in ("publication_id", *names)]
+        query = sql.SQL(
+            "INSERT INTO {table} AS m ({columns}) VALUES ({values}) ON CONFLICT (run_id) DO UPDATE SET "
+            "dag_run_id = COALESCE(EXCLUDED.dag_run_id, m.dag_run_id), {updates}, "
+            "task_durations = m.task_durations || EXCLUDED.task_durations"
+        ).format(
+            table=sql.Identifier(self._schema, "run_metrics"),
+            columns=sql.SQL(", ").join(map(sql.Identifier, insert_columns)),
+            values=sql.SQL(", ").join([sql.Placeholder()] * len(insert_columns)),
+            updates=sql.SQL(", ").join(updates),
+        )
+        with self._connect() as conn:
+            conn.execute(query, (
+                run_id, dag_run_id, mode, list(batch_ids), publication_id, *columns.values(),
+                Jsonb({task: round(duration_seconds, 3)}), STAGED_RUN_STATUS,
+            ))

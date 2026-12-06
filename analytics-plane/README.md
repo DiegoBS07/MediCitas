@@ -534,3 +534,94 @@ Las pruebas unitarias usan una `SparkSession` local creada con la misma fábrica
 - **Etapa 6:** leer `stg_*` de los lotes `STAGED` de la corrida (las particiones de `medicitas_stage[_env]`). Las citas ya vienen en alcance y deduplicadas, con `version`, instantes UTC y claves locales (NULL → `-1`). Para R11 `STALE_VERSION`, tener en cuenta que volver a preparar un lote reescribe toda su partición de `quarantine_records`. `rows_stale`, `rows_inserted`, `rows_updated` e `inferred_members` se agregan a la fila de `run_metrics` del mismo `run_id`.
 - **Etapa 7:** al publicar, `warehouse_apply` → `PUBLISHED` con `publication_id`. Un lote `PUBLISHED` ya no se vuelve a preparar.
 - **Etapa 8:** `spark_stage_batch` llama al job con `--run-id`/`--dag-run-id` del DAG run y `--mode` del parámetro. Una falla de staging deja los lotes `PENDING` y el reintento de la tarea es seguro.
+
+## Etapa 6 — Dimensiones (SCD2) y hechos
+
+Los lotes `STAGED` de la Etapa 5 se convierten en una **publicación preparada**: dimensiones y particiones afectadas del hecho escritas en directorios nuevos e inmutables (`…/pub=<publication_id>/`), validadas y registradas en el diario (`publication` → `STAGED`, una entrada `PENDING` por tabla y partición). Nada de esto es visible todavía: el swap, la compuerta y la recuperación son de la Etapa 7. Todo corre en Spark, sin pandas ni bucles de Python por fila.
+
+### Código (pasos 6.1–6.5)
+
+| Capa | Módulo | Responsabilidad |
+|---|---|---|
+| `sql/ddl/` | `20_dw.sql`, `21_meta.sql` | `medicitas_dw[_env]`: `dim_date`, `dim_clinic`, `dim_service`, `dim_professional`, `dim_appointment_status` y `fact_appointment` (`PARTITIONED BY (scheduled_month)`); `medicitas_meta[_env]`: `load_status` y `pipeline_runs`. Tablas externas Parquet. Las no particionadas nacen apuntando a un directorio vacío `pub=initial` (nunca a la raíz de la tabla, para que un `pub=<id>` sin publicar no se lea como dato publicado); `warehouse-ddl` crea esos directorios |
+| `domain/` | `warehouse.py` | Esquemas explícitos (C7), miembros especiales `-1`/`-2`, etiquetas `"Pendiente"`/`"Desconocido"`, vigencias `0001-01-01`/`9999-12-31`, calendario en español y filas de `dim_appointment_status` |
+| | `surrogate_keys.py` | Claves `xxhash64` con prefijo de tipo (D04.3) y `attr_hash` de la especialidad (D04.6) |
+| | `publications.py`, `facts.py` | `PublicationId` (`pub-<UTC>-<8 hex>`), estados del diario, `SwapEntry`; `FactChange` y `FactCounts` (conciliación `staged = inserted + updated + already_applied + stale + superseded`) |
+| `application/dimensions/` | `scd1.py` | `dim_clinic` y `dim_service`: el último registro de la corrida sobrescribe al publicado (SCD1), con miembros inferidos y el miembro desconocido |
+| | `professional.py` | `dim_professional` SCD2 (tabla de acciones en el docstring): una observación por lote en orden de extracción; nueva versión solo si cambia el hash de la especialidad |
+| | `specialties.py`, `members.py`, `static.py` | Nombre de especialidad (lote → publicado → `"Pendiente"`), miembros inferidos/desconocidos, `dim_date` y `dim_appointment_status` |
+| | `validation.py` | Paso 6.3: unicidad de claves, colisiones de hash, `tenant_id`, una versión vigente por profesional e intervalos contiguos sin solape |
+| | `build_dimensions.py` | Caso de uso `BuildDimensions`: abre (o reutiliza) la publicación, construye, escribe, valida lo escrito y registra el diario |
+| `application/facts/` | `planner.py` | `FactPlanner`: versión por cita, filas del hecho, vínculos de reprogramación y particiones afectadas (D05.1) |
+| | `validation.py`, `build_facts.py` | Obligatorios, unicidad de `(tenant_id, appointment_id)` y FK a las dimensiones que expondrá la publicación; caso de uso `BuildFacts` |
+| `application/` | `frames.py`, `warehouse_ports.py` | Ayudas de DataFrame (orden de lotes, versión más reciente, literales UTC) y los puertos (protocolos) de los casos de uso |
+| `infrastructure/` | `catalog/metastore.py` | Fachada del metastore (lectura de `LOCATION` de tablas y particiones; la Etapa 7 añade los swaps) |
+| | `warehouse/{store,published,stale}.py` | Directorios `pub=<id>` del lago, el warehouse publicado por nombre y el archivo R11 de cuarentena |
+| | `control/publications.py`, `control/metrics.py` | Diario (`publication`, `publication_partition`) y columnas de `run_metrics` de cada tarea |
+| | `staging/staged.py`, `spark/session.py` | Lectura de `stg_*` por lote; modo de rebase Parquet `CORRECTED` |
+| `jobs/` | `build_dimensions.py`, `build_facts.py` | Entrypoints para `spark-submit` (o `python -m`) |
+
+```
+spark-submit --master "local[${SPARK_LOCAL_CORES}]" --driver-memory "${SPARK_DRIVER_MEMORY}" \
+  <site-packages>/medicitas_analytics/jobs/build_dimensions.py [--env main|test|perf] [--run-id <id>] \
+  [--dag-run-id <id>] [--publication-id <pub-…>] [--mode <modo>]
+spark-submit … <site-packages>/medicitas_analytics/jobs/build_facts.py [--env …] [--run-id <id>] \
+  [--dag-run-id <id>] [--publication-id <pub-…>]
+```
+
+### Flujo
+
+1. **Publicación.** `build_dimensions` toma los lotes `STAGED` en orden de extracción (ninguno → termina con 0 sin publicación). Crea la publicación `PLANNED` o reutiliza la abierta si está `PLANNED`/`STAGED` (reintento: vuelve a `PLANNED` sin entradas). Si hay una publicación `VALIDATED` o posterior, se niega: primero hay que recuperarla (Etapa 7).
+2. **Dimensiones.** `dim_clinic`, `dim_service` y `dim_professional` se reconstruyen sobre las publicadas, con miembros inferidos para toda clave que referencian las citas de los lotes; `dim_date` y `dim_appointment_status` solo mientras no estén publicadas. Se escriben en `warehouse/<tabla>/pub=<id>/`, se validan **leyendo lo escrito** y se registra una entrada `PENDING` por tabla (`old_location` = lo que apunta hoy el catálogo).
+3. **Hechos.** `build_facts` (misma publicación) planifica con el hecho publicado y la `dim_professional` de la publicación, escribe cada mes afectado completo en `warehouse/fact_appointment/scheduled_month=M/pub=<id>/` (un archivo por mes), valida obligatorios, unicidad y FK, reemplaza el archivo R11 de cada lote, registra una entrada por mes (`old_location` NULL si el mes es nuevo) y deja la publicación `STAGED`.
+4. **Métricas.** Ambas tareas actualizan la fila de `run_metrics` del mismo `run_id` sin tocar los contadores de staging: `inferred_members`; `rows_inserted`, `rows_updated`, `rows_stale`, `overlap_rows` (ya aplicadas + superadas), `partitions_affected`; `publication_id` y duración por tarea.
+
+### Reglas del hecho (D03.3, D04.7, D05.1)
+
+| Caso | Resultado |
+|---|---|
+| Versión mayor que `applied_version` | `UPDATED`: la fila se reescribe en su partición (nueva y anterior si cambió de mes) |
+| Sin hecho publicado | `INSERTED` |
+| Misma versión | `ALREADY_APPLIED`: no se reconstruye nada (repetir un lote no cambia el hecho, CA3) |
+| Versión menor | `STALE`: R11 `STALE_VERSION` a cuarentena; el hecho no retrocede (CA5) |
+| Otra versión de la misma cita en un lote posterior de la corrida | `SUPERSEDED` |
+
+- `professional_key` = versión con `valid_from_utc ≤ created_at_utc < valid_to_utc`. `created_at` no cambia y las claves de versión son estables, así que una cita ya publicada resuelve a la misma versión al actualizarse: un cambio de estado no la mueve.
+- Reprogramación: `rescheduled_to_appointment_id` de una cita es la cita (más reciente) cuyo `rescheduled_from_id` apunta a ella, entre las publicadas y las cambiadas. Si el origen ya estaba publicado y no viene en el lote, su fila se reescribe con el mismo `applied_version` y su partición entra entre las afectadas.
+- Claves de fecha locales; `-1` cuando el hito no ocurrió y `-2` si falta o queda fuera de `dim_date`.
+- `published_at_utc` = instante de la publicación (`publication.created_at`), igual en cada reintento de la misma publicación: reconstruir desde el mismo estado escribe exactamente las mismas filas.
+
+### Detalles de implementación (sin cambio de arquitectura)
+
+- **`pub=initial`.** Las tablas no particionadas necesitan una `LOCATION` antes de la primera publicación. Apuntarlas a la raíz de la tabla haría que Spark leyera también los `pub=<id>` aún no publicados, así que nacen en un directorio vacío `pub=initial`, que `warehouse-ddl` crea con el resto de las raíces del lago. El hecho, particionado, sí usa su raíz: solo se leen las particiones registradas.
+- **Fechas antiguas en Parquet.** `valid_from_utc = 0001-01-01` (D04.6) es anterior a 1582. Spark 3 se niega a escribirla con la configuración por defecto, así que la fábrica de sesiones fija los modos de rebase de Parquet en `CORRECTED` (calendario gregoriano proléptico, el nativo de Spark 3). Los literales de vigencia se construyen desde texto UTC y no desde `datetime` de Python, que cruzaría a la JVM como `java.sql.Timestamp` (calendario juliano híbrido).
+- **R11 en cuarentena.** R11 se decide en `build_facts`, después de que el staging escribió la partición de cuarentena del lote. Las filas R11 van a un archivo de nombre fijo dentro de esa partición (`r11-stale-version.parquet`), reemplazado completo en cada construcción (escritura aparte en el mismo volumen + `rename`). Así un reintento no duplica filas, y volver a preparar el lote lo borra hasta la siguiente construcción.
+- **Miembro desconocido `-2`** en `dim_clinic`, `dim_service` y `dim_professional` (además de `dim_date`), para que ningún hecho apunte a una clave que la dimensión no tenga.
+- **`inferred_members`** cuenta los miembros inferidos presentes en las dimensiones preparadas (no solo los nuevos), como alerta de los que nunca se completan (D04.8).
+- **Varias observaciones por corrida.** `dim_professional` aplica cada lote de la corrida como una observación en orden de extracción (con `localCheckpoint()` entre lotes para acotar el plan). Las SCD1 toman la versión más reciente de la corrida.
+
+### Pruebas (paso 6.6)
+
+| Archivo | Marcadores | Qué prueba |
+|---|---|---|
+| `tests/unit/test_professional_scd2.py` | `scd2`, `e2("E2-7")`, `e2("E2-8")` | Primera observación `[0001-01-01, 9999-12-31)`; cambio de especialidad cierra en `replicated_at` y abre otra versión con su clave; repetir el cambio no crea versión; nombre y estado tipo 1 sobre todas las versiones; versión vieja o igual ignorada; volver a la especialidad anterior es una versión nueva; dos lotes de una corrida = dos observaciones; reconstruir con las mismas entradas da las mismas filas; inferido completado conserva su clave; ida y vuelta por Parquet de las vigencias |
+| `tests/unit/test_fact_planner.py` | `e2("E2-7")`, `e2("E2-8")`, `ca("CA3")`, `ca("CA5")`, `scd2` | Carga inicial (claves, fechas locales, banderas, medidas, linaje); cancelación actualiza en su lugar y conserva el resto de la partición; versión atrasada → R11 sin retroceso; mismo lote dos veces → nada cambia; planificar dos veces = mismas filas (checksum); cambio de mes reconstruye ambas particiones; reprogramación con vínculo en ambas direcciones (en el mismo lote y con el origen ya publicado); versiones de varios lotes; citas antes/después del cambio de especialidad asociadas a su versión y un cambio de estado no las mueve; `-2` como último recurso; unicidad y FK |
+| `tests/unit/test_dimensions.py` | `e2("E2-7")`, `scd2` | Claves deterministas; `dim_date` (5844 días + especiales, día ISO, nombres en español); `dim_appointment_status`; SCD1 con claves estables, inferidos y desconocido; nombre de especialidad con respaldo; cada falla de validación (dos vigentes, solape, hueco, origen, cierre, intervalo vacío, clave repetida, colisión) |
+| `tests/unit/test_build_warehouse_use_cases.py` | `e2("E2-8")` | `BuildDimensions`/`BuildFacts` con dobles: sin lotes no hay publicación; entradas `PENDING` por tabla y por mes (`old_location` NULL para meses nuevos); estáticas solo la primera vez; reintentos reutilizan la publicación; una publicación `VALIDATED` bloquea; hechos sin dimensiones se rechazan |
+| `tests/unit/test_warehouse_model.py` | `e2("E2-7")`, `e2("E2-8")`, `e2("E2-10")` | `20_dw.sql`/`21_meta.sql` en un catálogo en memoria = esquemas de `domain/warehouse.py` (partición y ubicación incluidas); sin columnas prohibidas; `PublicationId`, rutas de C2, estados y `FactCounts` |
+| `tests/integration/test_build_warehouse.py` | `e2("E2-5")`, `e2("E2-7")`, `e2("E2-8")`, `ca("CA3")`, `ca("CA5")` | Lote inicial real en el espacio `test` → `spark-submit` de staging, dimensiones y hechos → publicación `STAGED` con sus entradas; por el Thrift Server: una fila por cita válida, una versión vigente por profesional, sin `-2`, warehouse aún vacío; reintento de `build_facts` con particiones idénticas (checksum); reintento de `build_dimensions` reutiliza la publicación; publicación inexistente → código 1; archivo R11 reemplazado sin duplicados |
+
+`tests/integration/warehouse_support.py` deja el espacio `test` vacío antes de cada prueba (particiones de staging y del hecho fuera del catálogo, tablas no particionadas de vuelta a `pub=initial`, directorios borrados) y ejecuta los jobs como lo hará el DAG.
+
+### Verificación (criterios de aceptación de la Etapa 6, 2026-12-06)
+
+| Criterio | Resultado |
+|---|---|
+| Con el lote inicial, el staging de publicación contiene dimensiones y particiones válidas (6.3, unicidad/FK) y el diario queda `STAGED` | ✅ Pila levantada desde volúmenes vacíos (`up --build -d --wait`, `exit=0`; `warehouse-ddl` creó `medicitas_dw`/`medicitas_meta` y los `pub=initial` en los 3 espacios). En `main`: `extract --mode initial` + `validate_raw` → lote `initial-20261206T082807Z-1002` (2316 citas, 3 clínicas, 9 profesionales, 18 servicios, 9 especialidades); `spark-submit` de `stage_batch`, `build_dimensions` y `build_facts` con `--run-id acceptance-etapa6` → `exit=0` los tres. Publicación `pub-20261206T082833Z-dda7214a` `STAGED` con 8 entradas `PENDING`: 5 dimensiones (`old_location` = `pub=initial`) y 3 meses 2026-10/11/12 (`old_location` NULL). `run_metrics`: leídos 2316 = válidos 2316 = insertados 2316, actualizados/atrasados/solape 0, `inferred_members` 0, `partitions_affected` 3. Por el Thrift Server sobre los directorios `pub=<id>`: 2316 filas = 2316 `(tenant_id, appointment_id)` distintos = 2316 `appointment_key` distintos (attended 1272, booked 657, cancelled 237, no_show 141, rescheduled 9); 0 FK huérfanas a profesional, clínica, servicio y fecha; 9 profesionales con una versión vigente cada uno `[0001-01-01, 9999-12-31)`; `dim_clinic` 4 y `dim_service` 19 (incluido el `-2`), `dim_date` 5846, `dim_appointment_status` 5; 9 vínculos de reprogramación; `medicitas_dw.fact_appointment` sigue con 0 filas visibles (se publica en la Etapa 7) |
+| Pruebas de 6.6 | ✅ `docker compose run --rm analytics-tests pytest` → 319 passed (271 unitarias + 48 de integración, incluidas las de las Etapas 3–5) |
+| Suite Vitest de la Etapa 1 | No aplica: la etapa no toca el OLTP ni el compose (solo `bootstrap/warehouse/warehouse-ddl.sh` del plano analítico) |
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 7:** validar (7.1) puede reutilizar `application/dimensions/validation.py` y `application/facts/validation.py` (`fact_violations` recibe las dimensiones que expondrá la publicación). El diario ya tiene, por entrada, `old_location`/`new_location` como rutas planas (sin `file:`); `old_location` NULL = partición nueva (`ADD PARTITION`). Las tablas no particionadas pasan de `pub=initial` a `pub=<id>` con `SET LOCATION`. Las tablas `meta.load_status`/`meta.pipeline_runs` siguen en `pub=initial`. Al publicar: `warehouse_apply` → `PUBLISHED` con `publication_id`; `gc` debe conservar `pub=initial` mientras alguna publicación no terminada lo tenga como `old_location`.
+- **Etapa 8:** `spark_build_dimensions` y `spark_build_facts` se llaman con el mismo `--run-id`/`--dag-run-id`. `build_dimensions` registra el `publication_id` en el diario y en su última línea de log; `build_facts` toma la única publicación abierta si no se le pasa `--publication-id`. Ambos son reejecutables mientras la publicación esté `PLANNED`/`STAGED`; con una `VALIDATED` o posterior abierta terminan con código 1 hasta que `recover` la cierre. Sin lotes `STAGED`, ambos terminan con 0 sin hacer nada.

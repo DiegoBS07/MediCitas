@@ -19,8 +19,13 @@ readonly SPARK_UID=185
 
 # space | HMS database suffix (contract C1)
 readonly SPACES=("main|" "test|_test" "perf|_perf")
-# Lake roots per space (contract C2); deeper levels are created by the jobs.
-readonly SPACE_LAYOUT=(raw/_incoming staging quarantine warehouse meta/gate)
+# Lake roots per space (contract C2); deeper levels are created by the jobs. The pub=initial
+# directories are the empty first LOCATION of the non-partitioned warehouse and meta tables
+# (20_dw.sql, 21_meta.sql, Etapa 6): they must exist so those tables read as empty, not as missing.
+readonly SPACE_LAYOUT=(raw/_incoming staging quarantine warehouse meta/gate
+  warehouse/dim_date/pub=initial warehouse/dim_clinic/pub=initial warehouse/dim_service/pub=initial
+  warehouse/dim_professional/pub=initial warehouse/dim_appointment_status/pub=initial
+  warehouse/fact_appointment meta/load_status/pub=initial meta/pipeline_runs/pub=initial)
 
 log() { echo "[warehouse-ddl] $*"; }
 

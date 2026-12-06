@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable
+from datetime import datetime, timezone
 
 from medicitas_analytics.config import ConfigurationError
 from medicitas_analytics.infrastructure.structured_logging import configure_json_logging
@@ -21,6 +22,11 @@ EXIT_CONFIGURATION = 2
 LAKE_UMASK = 0o002
 
 logger = logging.getLogger("medicitas.jobs")
+
+
+def default_run_id(prefix: str) -> str:
+    """``<prefix>-<UTC time>``: the run_metrics key of a job run outside the DAG."""
+    return f"{prefix}-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
 
 
 def run_job(name: str, body: Callable[[], int]) -> int:
