@@ -62,3 +62,6 @@ derby.log
 
 # Local walkthrough scripts for recording the demo video (not part of the deliverable).
 scripts-video/
+
+# Evidence of the analytics plane: structured pipeline logs of a real run (re-included from logs/ above).
+!docs/analytics/evidence/logs/

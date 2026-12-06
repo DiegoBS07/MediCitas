@@ -15,6 +15,20 @@ This README holds the reproducible instructions and the route contract. The othe
 
 The declaration of AI use is in [`docs/ai-usage-declaration.md`](docs/ai-usage-declaration.md).
 
+## Capa analítica (Etapa 2)
+
+Capa OLAP por lotes (Airflow, PySpark, Parquet, Hive Metastore, Spark Thrift Server y Superset), levantada con el mismo `docker compose up`. Código en [`analytics-plane/`](analytics-plane/) y documentación en [`docs/analytics/`](docs/analytics/README.md):
+
+| Documento | Contenido |
+|---|---|
+| [Operación](docs/analytics/operations.md) | Instrucciones reproducibles: requisitos, versiones, perfiles de 8 y 16 GB, levantar la pila, cargar, operar el DAG, pruebas y acceso del evaluador |
+| [Arquitectura](docs/analytics/architecture.md) | Diagrama, recorrido de un registro, servicios y decisiones |
+| [Extracción](docs/analytics/extraction.md) · [Modelo dimensional](docs/analytics/dimensional-model.md) · [Diccionario](docs/analytics/data-dictionary.md) | Corte inicial e incremental, lotes, calidad, esquema estrella, SCD2, particionamiento y ubicaciones Parquet |
+| [Publicación y recuperación](docs/analytics/publication-protocol.md) · [DAG](docs/analytics/dag.md) | Compuerta, intercambio de particiones, recuperación, tareas, reintentos y concurrencia |
+| [Indicadores](docs/analytics/indicators.md) · [Seguridad](docs/analytics/security.md) | Fórmulas, dashboard, RLS por clínica y cuentas |
+| [Matriz requisito–prueba–evidencia](docs/analytics/testing.md) · [Rendimiento](docs/analytics/performance-report.md) | Evidencia de cada requisito y experimento de optimización |
+| [Cambios respecto de la Etapa 1](docs/analytics/changes-from-stage-1.md) · [Límites](docs/analytics/limitations.md) · [Uso de IA](docs/analytics/ai-usage-declaration.md) | Incremento sobre el commit de la Etapa 1, riesgos declarados y declaración de IA |
+
 ---
 
 ## Reproducible instructions
