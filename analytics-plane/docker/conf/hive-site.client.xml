@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!--
+  Hive client configuration of the Airflow and analytics-tests images (step 2.1). It is copied to
+  SPARK_CONF_DIR, which spark-submit puts on the driver classpath, so the Hive client embedded in
+  the PySpark jobs reaches the standalone metastore. It carries no secrets: only the metastore
+  service (decision D07.4) is configured here; the metastore database stays reachable by the
+  hive-metastore service alone. spark-defaults.conf sets the same URI for the Spark image.
+-->
+<configuration>
+  <!-- Persistent catalog shared with the Spark Thrift Server (internal network only, D09.4). -->
+  <property>
+    <name>hive.metastore.uris</name>
+    <value>thrift://hive-metastore:9083</value>
+  </property>
+
+  <!-- Files and directories created by the jobs in the shared lake stay group-writable for the
+       other members of the common lake group (decision D07.3). -->
+  <property>
+    <name>fs.permissions.umask-mode</name>
+    <value>002</value>
+  </property>
+</configuration>

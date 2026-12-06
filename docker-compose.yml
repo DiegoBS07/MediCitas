@@ -3,8 +3,9 @@
 # Data plane: PostgreSQL + one-shot database bootstrap + Flyway migrations/seeds.
 # Shared plane: RabbitMQ (+ one-shot topology bootstrap), Redis (cache only), Keycloak.
 # Domain services: the eight TypeScript services; only the API gateway is published.
-# Analytics plane (OLAP): metadata PostgreSQL, Hive Metastore, Spark Thrift Server and their
-# one-shot initializers, on the internal network analytics-internal (analytics-plane/README.md).
+# Analytics plane (OLAP): metadata PostgreSQL, Hive Metastore, Spark Thrift Server, Airflow and
+# Superset with their one-shot initializers, on the internal network analytics-internal
+# (analytics-plane/README.md); only the Airflow and Superset UIs are published.
 # Host ports are bound to 127.0.0.1 only. Containers address each other by service name.
 #
 #   cp .env.example .env
@@ -105,6 +106,52 @@ x-spark-image: &spark-image
     context: ./analytics-plane
     dockerfile: docker/spark/Dockerfile
   image: medicitas/spark:local
+
+x-airflow-image: &airflow-image
+  build:
+    context: ./analytics-plane
+    dockerfile: docker/airflow/Dockerfile
+    target: airflow
+  image: medicitas/airflow:local
+
+# Settings shared by every Airflow process (D06.1): LocalExecutor, FAB auth manager, metadata in
+# analytics-postgres (URI built from the environment by the image, password URL-encoded) and one
+# shared secret for the API session and the task-execution tokens (scheduler <-> api-server).
+x-airflow-env: &airflow-env
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+  AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+  AIRFLOW__CORE__PARALLELISM: ${AIRFLOW_PARALLELISM:-2}
+  AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+  AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
+  AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD: /opt/medicitas/bin/airflow-metadata-db-uri
+  AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+  AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY}
+  AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_API_SECRET_KEY}
+
+# What the pipeline tasks need (airflow-scheduler runs them; analytics-tests reuses it): Spark
+# memory profile (D07.8) and the connections of step 2.2, in Airflow's JSON form so passwords
+# need no URL encoding. Passwords must not contain double quotes or backslashes.
+x-analytics-pipeline-env: &analytics-pipeline-env
+  SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-1g}
+  SPARK_LOCAL_CORES: ${SPARK_LOCAL_CORES:-2}
+  AIRFLOW_CONN_OLTP_SCHEDULER: '{"conn_type": "postgres", "host": "postgres", "port": 5432, "schema": "medicitas_scheduler", "login": "sch_etl_extractor", "password": "${SCH_ETL_EXTRACTOR_PASSWORD}"}'
+  AIRFLOW_CONN_OLTP_CATALOG: '{"conn_type": "postgres", "host": "postgres", "port": 5432, "schema": "medicitas_catalog", "login": "cat_etl_extractor", "password": "${CAT_ETL_EXTRACTOR_PASSWORD}"}'
+  AIRFLOW_CONN_ANALYTICS_CONTROL: '{"conn_type": "postgres", "host": "analytics-postgres", "port": 5432, "schema": "analytics_control", "login": "analytics_control_app", "password": "${ANALYTICS_CONTROL_DB_PASSWORD}"}'
+  AIRFLOW_CONN_SPARK_THRIFT: '{"conn_type": "generic", "host": "spark-thrift-server", "port": 10000, "schema": "medicitas_dw", "login": "airflow"}'
+  AIRFLOW_CONN_SUPERSET_API: '{"conn_type": "http", "host": "superset", "port": 8088, "schema": "http", "login": "${SUPERSET_PIPELINE_USERNAME}", "password": "${SUPERSET_PIPELINE_PASSWORD}"}'
+
+x-superset-image: &superset-image
+  build:
+    context: ./analytics-plane
+    dockerfile: docker/superset/Dockerfile
+  image: medicitas/superset:local
+
+# Read by docker/conf/superset_config.py (D09.5).
+x-superset-env: &superset-env
+  SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
+  SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
 
 services:
   postgres:
@@ -482,9 +529,12 @@ services:
 
   # ===========================================================================
   # Analytics plane (Etapa 2, OLAP). Images built from analytics-plane/ (D07.5).
-  # Only the network analytics-internal; no host ports (D09.4). Start-up chain (D07.7):
+  # Network analytics-internal; host ports only for the Airflow and Superset UIs, on 127.0.0.1
+  # (D09.4). Start-up chain (D07.7):
   #   analytics-postgres -> analytics-db-bootstrap -> analytics-control-migrate -> hive-metastore-init
   #   -> hive-metastore -> warehouse-ddl -> spark-thrift-server
+  #   -> airflow-init -> airflow-api-server -> airflow-scheduler (+ airflow-dag-processor)
+  #   -> superset-init -> superset
   # ===========================================================================
   analytics-postgres:
     image: postgres:18
@@ -639,6 +689,186 @@ services:
       warehouse-ddl:
         condition: service_completed_successfully
 
+  # --- Orchestration: Airflow 3 with LocalExecutor (D06.1, step 2.2) ---------------------------
+  # Metadata migration and the evaluator's administrator (bootstrap/airflow/airflow-init.sh).
+  airflow-init:
+    <<: *airflow-image
+    command: ["bash", "/opt/medicitas/bootstrap/airflow-init.sh"]
+    environment:
+      <<: *airflow-env
+      AIRFLOW_ADMIN_USERNAME: ${AIRFLOW_ADMIN_USERNAME}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+    volumes:
+      - ./analytics-plane/bootstrap/airflow:/opt/medicitas/bootstrap:ro
+    networks:
+      - analytics-internal
+    depends_on:
+      analytics-control-migrate:
+        condition: service_completed_successfully
+      spark-thrift-server:
+        condition: service_healthy
+    restart: "no"
+
+  # UI and REST API v2 (also the task execution API used by the scheduler).
+  airflow-api-server:
+    <<: *airflow-image
+    command: ["api-server"]
+    environment:
+      <<: *airflow-env
+      AIRFLOW__API__WORKERS: "1"
+    ports:
+      - "127.0.0.1:${AIRFLOW_HOST_PORT:-8081}:8080"
+    volumes:
+      - lakehouse:/opt/medicitas/lake
+    group_add:
+      - *lake-gid
+    networks:
+      - analytics-internal
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8080/api/v2/version"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: ${AIRFLOW_API_MEM_LIMIT:-512m}
+    restart: unless-stopped
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Schedules and executes the tasks (LocalExecutor): the extractor and the local spark-submit
+  # jobs (D03.8) run here, so it is the only Airflow process on the OLTP network (D09.4).
+  airflow-scheduler:
+    <<: *airflow-image
+    command: ["scheduler"]
+    environment:
+      <<: [*airflow-env, *analytics-pipeline-env]
+      AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    volumes:
+      - lakehouse:/opt/medicitas/lake
+      - ./analytics-plane/dags:/opt/airflow/dags:ro
+    group_add:
+      - *lake-gid
+    networks:
+      - analytics-internal
+      - medicitas
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8974/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: ${AIRFLOW_SCHEDULER_MEM_LIMIT:-1792m}
+    restart: unless-stopped
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-api-server:
+        condition: service_healthy
+      # The extraction accounts are created by the OLTP bootstrap and migrations.
+      flyway:
+        condition: service_completed_successfully
+
+  # Parses the DAG files (read-only mount) into the metadata database.
+  airflow-dag-processor:
+    <<: *airflow-image
+    command: ["dag-processor"]
+    environment:
+      <<: *airflow-env
+    volumes:
+      - lakehouse:/opt/medicitas/lake
+      - ./analytics-plane/dags:/opt/airflow/dags:ro
+    group_add:
+      - *lake-gid
+    networks:
+      - analytics-internal
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type DagProcessorJob --hostname \"$${HOSTNAME}\""]
+      interval: 30s
+      timeout: 30s
+      retries: 10
+      start_period: 30s
+    mem_limit: ${AIRFLOW_DAG_PROCESSOR_MEM_LIMIT:-384m}
+    restart: unless-stopped
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+
+  # --- Presentation: Apache Superset 5 (D08.4, D08.5, steps 2.3 and 2.4) -----------------------
+  # Metadata migration, built-in roles, administrator and the read-only warehouse connection
+  # (bootstrap/superset/superset-init.sh + superset/provision/provision.py). Etapa 9 extends it
+  # with the dashboard bundle, the clinic roles and the RLS rules.
+  superset-init:
+    <<: *superset-image
+    command: ["bash", "/opt/medicitas/bootstrap/superset-init.sh"]
+    environment:
+      <<: *superset-env
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
+      # Spark SQL through the HiveServer2 protocol; the Thrift Server needs no password (D09.4).
+      SUPERSET_WAREHOUSE_URI: hive://superset@spark-thrift-server:10000/medicitas_dw
+    volumes:
+      - ./analytics-plane/bootstrap/superset:/opt/medicitas/bootstrap:ro
+      - ./analytics-plane/superset/provision:/opt/medicitas/superset/provision:ro
+    networks:
+      - analytics-internal
+    depends_on:
+      analytics-db-bootstrap:
+        condition: service_completed_successfully
+      spark-thrift-server:
+        condition: service_healthy
+    restart: "no"
+
+  superset:
+    <<: *superset-image
+    environment:
+      <<: *superset-env
+      # Gunicorn workers of the image's run-server.sh (perfil de memoria, D07.8).
+      SERVER_WORKER_AMOUNT: ${SUPERSET_WORKERS:-1}
+    ports:
+      - "127.0.0.1:${SUPERSET_HOST_PORT:-8088}:8088"
+    volumes:
+      # Data cache (FileSystemCache) and local state; dashboards, roles and RLS live in the
+      # superset database of analytics-postgres.
+      - superset-home:/app/superset_home
+    networks:
+      - analytics-internal
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8088/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: ${SUPERSET_MEM_LIMIT:-768m}
+    restart: unless-stopped
+    depends_on:
+      superset-init:
+        condition: service_completed_successfully
+      spark-thrift-server:
+        condition: service_healthy
+
+  # --- Tools: analytics test runner (D10.2, step 2.5) --------------------------------------
+  # Not started by "up" (profile tools). Expects the stack to be running:
+  #   docker compose run --rm analytics-tests pytest
+  analytics-tests:
+    build:
+      context: ./analytics-plane
+      dockerfile: docker/airflow/Dockerfile
+      target: analytics-tests
+    image: medicitas/analytics-tests:local
+    profiles: ["tools"]
+    environment:
+      <<: *analytics-pipeline-env
+    volumes:
+      - lakehouse:/opt/medicitas/lake
+      - ./analytics-plane:/opt/medicitas/analytics-plane:ro
+    group_add:
+      - *lake-gid
+    networks:
+      - analytics-internal
+      - medicitas
+    restart: "no"
+
 volumes:
   postgres-data:
     name: medicitas-postgres-data
@@ -653,6 +883,9 @@ volumes:
   # the same absolute path in every analytics process so metastore LOCATIONs resolve everywhere.
   lakehouse:
     name: medicitas-lakehouse
+  # Superset data cache and local state (D08.4).
+  superset-home:
+    name: medicitas-superset-home
 
 networks:
   medicitas:

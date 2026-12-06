@@ -9,15 +9,18 @@ El plano es Python/Spark y está **fuera** del monorepo Node: no figura en los `
 ```
 analytics-plane/
   docker/{airflow,spark,hive-metastore,superset}/Dockerfile   # imágenes propias sobre imágenes oficiales (D07.5)
-  docker/conf/{hive-site.xml.template,spark-defaults.conf,superset_config.py}
+  docker/conf/{hive-site.xml.template,hive-site.client.xml,spark-defaults.conf,superset_config.py}
+  docker/airflow/metadata-db-uri.py                            # URI del metadato de Airflow desde el entorno (Etapa 2)
   bootstrap/analytics-db/{bootstrap.sh,roles.sql,databases.sql} # bases y roles de analytics-postgres (Etapa 1)
   bootstrap/control/{migrate.sh,callbacks/,migrations/}        # Flyway de analytics_control (Etapa 1, C5)
   bootstrap/warehouse/warehouse-ddl.sh                         # permisos del lago + DDL del catálogo (Etapa 1)
+  bootstrap/{airflow/airflow-init.sh,superset/superset-init.sh} # inicialización one-shot de Airflow y Superset (Etapa 2)
+  pytest.ini                                                   # configuración de pytest y marcadores C13 (Etapa 2)
   etl/pyproject.toml                                           # paquete medicitas_analytics, dependencias fijadas
   etl/src/medicitas_analytics/{config,domain,application,infrastructure,jobs,generators}/
   dags/                                                        # DAG medicitas_olap_pipeline (Etapa 8)
   sql/{ddl,indicators}/                                        # DDL del catálogo (Etapas 1, 5–7) e indicadores a–d (Etapa 9)
-  superset/{bundle,provision}/                                 # exportación versionada + roles/RLS (Etapa 9)
+  superset/{bundle,provision}/                                 # exportación versionada (Etapa 9) + provision.py (Etapa 2; roles/RLS en la Etapa 9)
   benchmarks/                                                  # experimento de optimización (Etapa 11)
   tests/{unit,integration,acceptance,fixtures/control,expected}/
 ```
@@ -223,3 +226,101 @@ Comprobaciones adicionales:
 
 - **Etapa 2:** `airflow-*` y `analytics-tests` deben llevar `group_add: [*lake-gid]` y montar `medicitas-lakehouse`. Lo que escriba Python fuera de Spark (el extractor) debe crear archivos con `umask 002`. `airflow-init` debe depender de `analytics-control-migrate` y de `spark-thrift-server`.
 - **Etapa 7 (observación para los desarrolladores):** `warehouse-ddl` se reejecuta en cada `docker compose up`, y su `INSERT OVERWRITE` vuelve a escribir `meta/gate/open` y `meta/gate/locked` aunque la pila esté en uso. Durante ese segundo, una consulta podría ver la compuerta sin filas, y las vistas de C8 devolverían cero filas en lugar de un error. Es el comportamiento que fija el paso 1.7; cambiarlo, por ejemplo escribiendo solo si el directorio está vacío, requiere una decisión de los desarrolladores. La validación de la compuerta en cada corrida (D05.3) lo detecta.
+
+## Etapa 2 — Airflow, Superset base y contenedor de pruebas
+
+Servicios añadidos a la sección "Analytics plane" de `docker-compose.yml`. Arrancan con el mismo `docker compose up --build -d --wait`. Solo las dos UIs publican puerto, y en `127.0.0.1` (D09.4).
+
+| Servicio | Tipo | Imagen | Redes | Puerto host | Límite (perfil 8 GB) |
+|---|---|---|---|---|---|
+| `airflow-init` | one-shot | `medicitas/airflow:local` | analytics-internal | — | — |
+| `airflow-api-server` | largo | `medicitas/airflow:local` | analytics-internal | `127.0.0.1:${AIRFLOW_HOST_PORT}` (8081) | `AIRFLOW_API_MEM_LIMIT` = 512 MB |
+| `airflow-scheduler` | largo | `medicitas/airflow:local` | analytics-internal + medicitas | — | `AIRFLOW_SCHEDULER_MEM_LIMIT` = 1.75 GB |
+| `airflow-dag-processor` | largo | `medicitas/airflow:local` | analytics-internal | — | `AIRFLOW_DAG_PROCESSOR_MEM_LIMIT` = 384 MB |
+| `superset-init` | one-shot | `medicitas/superset:local` | analytics-internal | — | — |
+| `superset` | largo | `medicitas/superset:local` | analytics-internal | `127.0.0.1:${SUPERSET_HOST_PORT}` (8088) | `SUPERSET_MEM_LIMIT` = 768 MB |
+| `analytics-tests` | herramienta (perfil `tools`) | `medicitas/analytics-tests:local` | analytics-internal + medicitas | — | — |
+
+Cadena de arranque (D07.7): `spark-thrift-server` (healthy) y `analytics-control-migrate` → `airflow-init` → `airflow-api-server` (healthy) → `airflow-scheduler`, con `airflow-dag-processor` en paralelo. Por otro lado, `analytics-db-bootstrap` y `spark-thrift-server` → `superset-init` → `superset`. El scheduler espera además a `flyway`, porque las cuentas de extracción (Etapa 3) se crean en el OLTP.
+
+### Airflow (pasos 2.1 y 2.2)
+
+- **Imagen** (`docker/airflow/Dockerfile`, objetivo `airflow`): Airflow 3.3.2 + `openjdk-17-jre-headless` + el paquete `medicitas_analytics` con sus dependencias fijadas (`pyspark` 3.5.10, `psycopg` 3, PyHive, `requests`). En `SPARK_CONF_DIR=/opt/medicitas/spark-conf` están el `spark-defaults.conf` compartido y el `hive-site.xml` de cliente (`docker/conf/hive-site.client.xml`, solo la URI del metastore y `umask 002`, sin secretos). También define `JAVA_HOME` y `ANALYTICS_LAKE_ROOT=/opt/medicitas/lake`.
+- **Configuración común** (`x-airflow-env`):
+  - `LocalExecutor` con `parallelism=${AIRFLOW_PARALLELISM}`, gestor de autenticación FAB, `LOAD_EXAMPLES=false` y DAGs pausados al crearse.
+  - Metadato en `analytics-postgres/airflow`. El usuario es `airflow_owner`.
+  - El mismo secreto (`AIRFLOW_API_SECRET_KEY`) sirve para la sesión de la API y para los JWT de ejecución de tareas que intercambian el scheduler y el api-server. Airflow 3 exige que ese secreto sea igual en ambos.
+- **URI del metadato:** `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN_CMD` ejecuta `docker/airflow/metadata-db-uri.py`, que construye la URI desde el entorno y codifica la contraseña para URL, igual que `superset_config.py`. Así cualquier carácter es válido en `AIRFLOW_DB_PASSWORD`. El script no imprime salto de línea final: Airflow usa la salida tal cual, y en la primera corrida el `\n` terminó dentro del nombre de la base (`database "airflow\n" does not exist`).
+- **Conexiones del paso 2.2** (solo en `airflow-scheduler` y `analytics-tests`, ancla `x-analytics-pipeline-env`): `AIRFLOW_CONN_OLTP_SCHEDULER`, `AIRFLOW_CONN_OLTP_CATALOG`, `AIRFLOW_CONN_ANALYTICS_CONTROL`, `AIRFLOW_CONN_SPARK_THRIFT` y `AIRFLOW_CONN_SUPERSET_API`. Usan el formato JSON de Airflow, así que las contraseñas no necesitan codificación URL, pero no pueden contener comillas dobles ni barras invertidas.
+- **`airflow-init`** (`bootstrap/airflow/airflow-init.sh`): `airflow db migrate` y el administrador `AIRFLOW_ADMIN_USERNAME` con rol Admin. Si el usuario ya existe, vuelve a aplicar la contraseña del `.env` con `airflow users reset-password`.
+- **Healthchecks:**
+  - api-server: `GET /api/v2/version`.
+  - scheduler: servidor de salud en el puerto 8974 (`AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK`).
+  - dag-processor: `airflow jobs check --job-type DagProcessorJob`. Con el chequeo en curso el contenedor llegó a 247 MiB de 384.
+- **Logs de tareas:** el api-server los lee del servidor de logs del scheduler (puerto interno 8793). Por eso no hace falta un volumen adicional fuera de C11.
+- Los DAGs se montan de solo lectura desde `analytics-plane/dags` en el scheduler y en el dag-processor. El lago y el grupo 1500 llegan a todos los `airflow-*`.
+
+### Superset (pasos 2.3 y 2.4)
+
+- **`superset_config.py`** (Etapa 0): lo lee todo del entorno. Usa `FileSystemCache` en `/app/superset_home/cache` (volumen `medicitas-superset-home`) con 3600 s y no habilita plantillas Jinja. `SUPERSET_WORKERS` se pasa como `SERVER_WORKER_AMOUNT`, la variable que el `run-server.sh` de la imagen usa para los workers de gunicorn.
+- **`superset-init`** (`bootstrap/superset/superset-init.sh`): `superset db upgrade` → `superset init` → `superset/provision/provision.py`. Este último corre dentro del contexto de la aplicación y está organizado en pasos idempotentes (`ProvisionStep`):
+  - `AdministratorStep`: crea el administrador con rol Admin o, si ya existe, vuelve a aplicar su contraseña y su rol.
+  - `WarehouseConnectionStep`: crea o actualiza la conexión **"MediCitas Warehouse"** a `hive://superset@spark-thrift-server:10000/medicitas_dw`. Queda con `allow_dml=false`, `expose_in_sqllab=false` y sin CTAS/CVAS, subida de archivos, consultas asíncronas ni suplantación de usuario.
+
+  El permiso `database_access` de la conexión lo registra Superset al insertarla (listener `after_insert` del modelo `Database`). La Etapa 9 añade a esta lista los pasos de roles, cuentas de clínica y RLS, y la importación del bundle.
+
+### Contenedor de pruebas (paso 2.5)
+
+- La imagen sale del objetivo `analytics-tests` del mismo Dockerfile: el runtime de Airflow más el extra `test` del paquete (`pytest` 9.2.0). Así las herramientas de prueba no quedan en la imagen productiva.
+- El servicio monta `analytics-plane/` de solo lectura en `/opt/medicitas/analytics-plane` (directorio de trabajo) y el lago con el grupo 1500, y está en las dos redes. No tiene `depends_on`: se espera que la pila esté arriba. Las pruebas unitarias también corren con `--no-deps`.
+- `pytest.ini` registra los marcadores de C13 (`e2`, `ca`, `scd2`, `slow`) con `--strict-markers`, y desactiva la caché de pytest y los `.pyc` porque las fuentes están montadas de solo lectura.
+- `tests/unit/test_package_layout.py` comprueba que las capas de D03.7 se importan y que los marcadores de C13 están registrados. Es la base que leerá el generador de la matriz en la Etapa 10.
+
+```
+docker compose run --rm analytics-tests pytest --collect-only
+docker compose run --rm analytics-tests pytest
+```
+
+### Verificación (criterios de aceptación de la Etapa 2, 2026-12-05)
+
+Máquina distinta de la de las Etapas 0 y 1: Docker Desktop 29.9.3 (Compose v5.7.0, WSL2, 15.2 GiB asignados a la VM), sin imágenes ni volúmenes previos. Todo se construyó desde cero.
+
+| Criterio | Resultado |
+|---|---|
+| `cp .env.example .env` + `docker compose up --build -d --wait` | ✅ `exit=0` en 191 s. Todos los servicios `healthy` y todos los one-shot `Exited (0)`. La primera corrida falló en `airflow-init` por el salto de línea de la URI (ya corregido). La reejecución de `superset-init` encontró el administrador y la conexión existentes y solo los actualizó (idempotencia) |
+| UI de Airflow en `http://127.0.0.1:8081` con el admin del `.env` | ✅ `GET /` 200. `POST /auth/token` con `admin_evaluador` 201 (con contraseña errónea, 401). `GET /api/v2/dags` sin token 401 y con token 200 |
+| UI de Superset en `http://127.0.0.1:8088` con el admin del `.env` | ✅ `GET /login/` 200 y `POST /api/v1/security/login` con `admin_evaluador` devuelve token |
+| La conexión "MediCitas Warehouse" prueba correctamente | ✅ `POST /api/v1/database/test_connection/` → `{"message":"OK"}`. `GET /api/v1/database/1/schemas/` (conexión guardada, vía Thrift) lista las 9 bases más `default`. Banderas: `allow_dml`, `expose_in_sqllab`, `allow_ctas`, `allow_cvas`, `allow_file_upload` y `allow_run_async` en `false`, backend `hive` |
+| `medicitas_smoke` termina en `success` y su log muestra las bases del HMS | ✅ `airflow dags unpause` + `airflow dags trigger --run-id smoke-etapa2` → `success`. El log, leído por la API REST (`…/taskInstances/spark_submit_smoke/logs/1`, servido desde el scheduler), muestra `java.version = 17.0.21.1`, `spark.version = 3.5.10`, `hms.databases = default,medicitas_dw,medicitas_dw_perf,medicitas_dw_test,medicitas_meta,medicitas_meta_perf,medicitas_meta_test,medicitas_stage,medicitas_stage_perf,medicitas_stage_test` y `lake.rows = 3`: escribió y leyó Parquet en `lake/test/staging` y después borró la sonda |
+| `docker compose run --rm analytics-tests pytest --collect-only` | ✅ 8 pruebas recolectadas (`exit=0`); `pytest` → 8 passed |
+| `docker stats` de la pila completa en reposo dentro del perfil de 8 GB | ✅ 3.00 GiB en total, por debajo del tope de 6 GB de D07.8 (tabla siguiente) |
+| Reinicio de `superset` conserva la configuración | ✅ Tras `docker compose restart superset`: login del admin y la conexión guardada responden (lista de bases). La caché sigue en el volumen (`/app/superset_home/cache`) |
+| Suite Vitest de la Etapa 1 | ✅ `npm test` en el host (Node 26.13.1) con la pila completa arriba: unit 15 archivos y 93 pruebas; integración 11 archivos y 98 pruebas (99.7 s), incluidas las de resiliencia que detienen y arrancan contenedores. Después, todos los servicios siguen `healthy` |
+| Reejecutar `up` no falla (idempotencia) | ✅ `docker compose up --build -d --wait` tras cerrar la etapa: `exit=0` en 89 s. `airflow-init` vuelve a aplicar la contraseña del administrador existente (`airflow users reset-password`) y `superset-init` actualiza el administrador y la conexión sin duplicarlos |
+| El DAG `medicitas_smoke` fue eliminado | ✅ Archivo borrado de `analytics-plane/dags/` y metadatos eliminados con `airflow dags delete medicitas_smoke -y` |
+
+Aislamiento de red comprobado:
+- `analytics-tests` alcanza `postgres`, `spark-thrift-server`, `hive-metastore` y `analytics-postgres`, y escribe en el lago como `airflow` con el grupo 1500.
+- `api-gateway` (OLTP) no resuelve `spark-thrift-server`.
+- `airflow-api-server` no alcanza el `postgres` del OLTP: solo el scheduler está en la red `medicitas`.
+
+Memoria en reposo (`docker stats`, 6 muestras en ~45 s, pila completa con el OLTP):
+
+| Contenedor | Reposo | Límite |
+|---|---|---|
+| `airflow-scheduler` | 379 MiB | 1792 MiB |
+| `airflow-api-server` | 312 MiB | 512 MiB |
+| `airflow-dag-processor` | 227–247 MiB | 384 MiB |
+| `spark-thrift-server` | 338 MiB | 1024 MiB |
+| `hive-metastore` | 252 MiB | 512 MiB |
+| `superset` | 191 MiB | 768 MiB |
+| `analytics-postgres` | 147 MiB | 256 MiB |
+| **Suma analítica** | **1.81 GiB** | |
+| **Suma OLTP** (keycloak 600, rabbitmq 162, postgres 142, 8 servicios + redis ≈ 320) | **1.19 GiB** | |
+| **Total** | **3.00 GiB** | tope de 6 GB (D07.8) |
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 4:** `AnalyticsConfig` puede leer los DSN de las variables `AIRFLOW_CONN_*`, presentes en el scheduler y en `analytics-tests`, en formato JSON. Un `docker compose run` arranca bash con `umask 022`, así que el extractor debe fijar `umask 002` antes de escribir (consecuencia ya anotada en la Etapa 1).
+- **Etapa 8:** las tareas Spark usan `spark-submit` del `pyspark` instalado, con `SPARK_DRIVER_MEMORY` y `SPARK_LOCAL_CORES` presentes en el entorno del scheduler.
+- **Etapa 9:** `provision.py` se extiende con nuevos `ProvisionStep`, y `superset-init.sh` con la importación del bundle. Además, `.env.example` describe las cuentas de clínica como `clinica_<slug>`, pero el punto 4 de §4.4 de la trazabilidad fija `admin.<slug>`; los desarrolladores deben confirmar cuál usar antes de implementarla.
