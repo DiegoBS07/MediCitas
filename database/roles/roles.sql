@@ -14,6 +14,13 @@
 --                                    saga sweeper, hold-expiry sweeper). Minimal column grants.
 --   p_readonly    LOGIN              Evidence collection (EXPLAIN, test assertions); RLS applies.
 --   p_bench_norls LOGIN, BYPASSRLS   Module 2 comparison only (tenant-scoped databases). SELECT only.
+--
+-- Analytics extraction (OLAP stage, decision D01.3), scheduler and catalog only:
+--   p_etl_extractor LOGIN, NOBYPASSRLS  Batch extractor of the analytics pipeline. Read-only
+--                                       session defaults (databases.sql); it reads every clinic
+--                                       through a dedicated SELECT policy and column grants
+--                                       limited to the extraction contract (no PII), both
+--                                       created by the service migrations.
 -- =============================================================================
 \set ON_ERROR_STOP on
 
@@ -80,6 +87,9 @@ SELECT pg_temp.ensure_service_roles('umo', ARRAY['clinic_admin', 'system'], fals
 SELECT pg_temp.ensure_service_roles('cat', ARRAY['clinic_admin', 'receptionist', 'professional', 'system'], true);
 SELECT pg_temp.ensure_service_roles('sch', ARRAY['clinic_admin', 'receptionist', 'professional', 'system'], true);
 SELECT pg_temp.ensure_service_roles('ao',  ARRAY['clinic_admin', 'receptionist', 'system'], false);
+-- Analytics plane: extraction logins (LOGIN, NOBYPASSRLS, INHERIT; no role memberships).
+SELECT pg_temp.ensure_role('sch_etl_extractor', true, false, true);
+SELECT pg_temp.ensure_role('cat_etl_extractor', true, false, true);
 
 -- Passwords (re-applied on every run so .env changes take effect). %L quotes safely.
 SELECT format('ALTER ROLE %I PASSWORD %L', 'tm_owner',  :'tm_owner_pw')  \gexec
@@ -96,6 +106,8 @@ SELECT format('ALTER ROLE %I PASSWORD %L', 'sch_owner', :'sch_owner_pw') \gexec
 SELECT format('ALTER ROLE %I PASSWORD %L', 'sch_app',   :'sch_app_pw')   \gexec
 SELECT format('ALTER ROLE %I PASSWORD %L', 'ao_owner',  :'ao_owner_pw')  \gexec
 SELECT format('ALTER ROLE %I PASSWORD %L', 'ao_app',    :'ao_app_pw')    \gexec
+SELECT format('ALTER ROLE %I PASSWORD %L', 'sch_etl_extractor', :'sch_etl_extractor_pw') \gexec
+SELECT format('ALTER ROLE %I PASSWORD %L', 'cat_etl_extractor', :'cat_etl_extractor_pw') \gexec
 
 SELECT format('ALTER ROLE %I PASSWORD %L', r, :'evidence_pw')
 FROM unnest(ARRAY['tm_readonly', 'onb_readonly', 'um_readonly', 'umo_readonly', 'cat_readonly',

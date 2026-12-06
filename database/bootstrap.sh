@@ -16,6 +16,7 @@ set -eu
 : "${SCH_DB_OWNER_PASSWORD:?}" "${SCH_DB_APP_PASSWORD:?}"
 : "${AO_DB_OWNER_PASSWORD:?}" "${AO_DB_APP_PASSWORD:?}"
 : "${DB_EVIDENCE_PASSWORD:?}"
+: "${SCH_ETL_EXTRACTOR_PASSWORD:?}" "${CAT_ETL_EXTRACTOR_PASSWORD:?}"
 
 export PGPASSWORD="$POSTGRES_PASSWORD"
 # Idempotent re-runs emit "already exists" notices; only warnings and errors are relevant.
@@ -32,6 +33,8 @@ $PSQL \
   -v sch_owner_pw="$SCH_DB_OWNER_PASSWORD" -v sch_app_pw="$SCH_DB_APP_PASSWORD" \
   -v ao_owner_pw="$AO_DB_OWNER_PASSWORD"   -v ao_app_pw="$AO_DB_APP_PASSWORD" \
   -v evidence_pw="$DB_EVIDENCE_PASSWORD" \
+  -v sch_etl_extractor_pw="$SCH_ETL_EXTRACTOR_PASSWORD" \
+  -v cat_etl_extractor_pw="$CAT_ETL_EXTRACTOR_PASSWORD" \
   -f /bootstrap/roles/roles.sql > /dev/null
 
 echo "[db-bootstrap] creating databases"

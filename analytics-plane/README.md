@@ -324,3 +324,58 @@ Memoria en reposo (`docker stats`, 6 muestras en ~45 s, pila completa con el OLT
 - **Etapa 4:** `AnalyticsConfig` puede leer los DSN de las variables `AIRFLOW_CONN_*`, presentes en el scheduler y en `analytics-tests`, en formato JSON. Un `docker compose run` arranca bash con `umask 022`, así que el extractor debe fijar `umask 002` antes de escribir (consecuencia ya anotada en la Etapa 1).
 - **Etapa 8:** las tareas Spark usan `spark-submit` del `pyspark` instalado, con `SPARK_DRIVER_MEMORY` y `SPARK_LOCAL_CORES` presentes en el entorno del scheduler.
 - **Etapa 9:** `provision.py` se extiende con nuevos `ProvisionStep`, y `superset-init.sh` con la importación del bundle. Además, `.env.example` describe las cuentas de clínica como `clinica_<slug>`, pero el punto 4 de §4.4 de la trazabilidad fija `admin.<slug>`; los desarrolladores deben confirmar cuál usar antes de implementarla.
+
+## Etapa 3 — Cambios en el OLTP
+
+Cambios mínimos y aditivos en la base del OLTP para la extracción incremental (D01.1–D01.4, D09.1). No toca TypeScript ni la documentación OLTP (`docs/erd`, `docs/data`); la Etapa 12 los recoge en `docs/analytics/changes-from-stage-1.md`.
+
+### Cuentas de extracción (pasos 3.1 y 3.2)
+
+| Rol | Base | Atributos | Valores por defecto de la sesión |
+|---|---|---|---|
+| `sch_etl_extractor` | `medicitas_scheduler` (solo `CONNECT`) | `LOGIN`, `NOBYPASSRLS`, `INHERIT`, sin membresías | `search_path = scheduling, app`, `default_transaction_read_only = on`, `statement_timeout = 120s`, `idle_in_transaction_session_timeout = 60s` |
+| `cat_etl_extractor` | `medicitas_catalog` (solo `CONNECT`) | igual | igual, con `search_path = catalog, app` |
+
+- `database/roles/roles.sql` los crea con `pg_temp.ensure_role` y vuelve a aplicar sus contraseñas en cada corrida (`SCH_ETL_EXTRACTOR_PASSWORD` / `CAT_ETL_EXTRACTOR_PASSWORD`, exigidas por `database/bootstrap.sh` y pasadas por `db-bootstrap.environment`).
+- `database/migrations/databases.sql` concede el `CONNECT` y fija los valores por defecto con `ALTER ROLE … IN DATABASE … SET`, a partir de una tabla temporal `extraction_logins` (rol → base), igual que el resto del archivo.
+
+### Migraciones (pasos 3.3 y 3.4)
+
+- **Scheduler `V7__analytics_extraction.sql`:**
+  - `appointments.change_xid xid8 NOT NULL DEFAULT pg_current_xact_id()` y el índice B-tree `appointments_change_xid_idx`.
+  - Trigger `appointments_track_change` (`BEFORE UPDATE`, se dispara después de `appointments_guard_update` por orden alfabético): `version := OLD.version + 1` y `change_xid := pg_current_xact_id()`. Sobrescribe lo que escriba la sentencia, así que el `version = version + 1` del servicio (`pg-scheduler-repository.ts`) y de la semilla V901 no se cuenta dos veces, y una transición rechazada por la máquina de estados no consume versión.
+  - `USAGE` sobre `scheduling`, política permisiva `etl_extraction FOR SELECT TO sch_etl_extractor USING (true)` en `appointments`, `tenants`, `catalog_services` y `catalog_professionals`, y `GRANT SELECT` por columna exactamente según C4.
+- **Catálogo `V4__analytics_extraction.sql`:** `USAGE` sobre `catalog`, política `etl_extraction` en `specialties` y `GRANT SELECT (id, tenant_id, name)`.
+- Las políticas `tenant_isolation` existentes siguen aplicando a todos los demás roles: la nueva política solo amplía la lectura del extractor, que no tiene `BYPASSRLS` ni privilegios de escritura.
+- En un volumen existente, Flyway las aplica fuera de orden (`outOfOrder=true`, las semillas V900+ ya están); en uno nuevo, en orden natural antes de las semillas. Las filas que ya existían reciben el `change_xid` de la transacción de la migración.
+
+### Pruebas (paso 3.6)
+
+`tests/integration/test_oltp_extraction_contract.py` (marcadores `e2("E2-1")`, `e2("E2-2")`, `e2("E2-10")`) y su `conftest.py`. Las conexiones del extractor salen de las mismas `AIRFLOW_CONN_OLTP_*` que usará el pipeline. Las escrituras pasan por la ruta real del servicio (`sch_app` → `set_config('role', 'sch_clinic_admin')` con `app.tenant_id`, como `withTransaction`) dentro de transacciones que siempre se revierten. Por eso `analytics-tests`, y solo ese contenedor de herramientas, recibe `SCH_DB_APP_PASSWORD`.
+
+| Caso | Pruebas |
+|---|---|
+| (a)/(b) versión +1 y `change_xid` = transacción actual | 3 variantes de UPDATE: ruta del servicio (`version = version + 1`), sin `version`, y forzando `version = 1`. El rol del actor no tiene privilegio sobre `change_xid` |
+| Transición rechazada | no se versiona (`CheckViolation` del guard) |
+| (c) todas las clínicas sin `app.tenant_id` | ≥ 2 clínicas, y por clínica el mismo número de citas que ve la propia clínica por RLS. Las columnas de C4 se leen |
+| (d) fuera del contrato | `information_schema` muestra exactamente las columnas de C4 y ningún privilegio de tabla. Se rechazan `patient_id`, `cancel_reason`, `*_by_subject`, `saga_id`, `SELECT *`, `keycloak_subject`, `user_id`, `clinical_notes`, `audit_log` y `outbox_messages` |
+| (e) solo lectura | Valores por defecto de la sesión, sin superusuario ni `BYPASSRLS`. INSERT, UPDATE y DELETE fallan por la transacción de solo lectura y, en `READ WRITE` explícito, por falta de privilegios |
+| (f) catálogo | `specialties(id, tenant_id, name)` de ≥ 2 clínicas y nada más (`created_at`, `SELECT *`, `services`, `professionals` y `tenants` rechazados). Solo lectura |
+
+```
+docker compose run --rm analytics-tests pytest tests/integration/test_oltp_extraction_contract.py -v
+```
+
+### Verificación (criterios de aceptación de la Etapa 3, 2026-12-05)
+
+| Criterio | Resultado |
+|---|---|
+| Flyway en el volumen existente | ✅ `docker compose up --build -d --wait` → `exit=0` en 91 s. `catalog` → v4 y `scheduling` → v7 `[out of order]` (ranks 10 tras V900/V901). Los demás esquemas: "up to date". Roles, valores por defecto y las 4 + 1 políticas comprobados en el catálogo de PostgreSQL |
+| Flyway en un volumen nuevo | ✅ Sin `down -v`: `postgres:18` desechable con volumen anónimo en una red temporal, más `bootstrap.sh` y `migrate-all.sh` con los mismos montajes. Los volúmenes `medicitas-*` no se tocaron. Se aplicaron las 7 bases (scheduler V2…V7 → V900/V901, catálogo V2…V4 → V900). La segunda corrida del bootstrap es idempotente. Las 9 citas reprogramadas por la semilla quedan en `version = 2`: el incremento no se cuenta dos veces |
+| Pruebas de 3.6 | ✅ `docker compose run --rm analytics-tests pytest` → 40 passed (32 del contrato + 8 unitarias). Sin residuos: versiones y `change_xid` de `appointments` iguales antes y después. Las 40 vuelven a pasar después de Vitest |
+| Suite Vitest de la Etapa 1 | ✅ `npm test` en el host (Node 26.13.1) con la pila arriba: unit 15 archivos y 93 pruebas; integración 11 archivos y 98 pruebas (99.4 s): reserva concurrente, autenticación, aislamiento y ciclo de vida de citas (CA8). Todos los servicios siguen `healthy` |
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 4:** el extractor lee con `sch_etl_extractor` / `cat_etl_extractor` y debe calificar las tablas o confiar en el `search_path` del rol. Las sesiones ya son de solo lectura, así que `BEGIN ISOLATION LEVEL REPEATABLE READ` basta (no hace falta `READ ONLY`). El corte usa `change_xid >= xmin` del snapshot anterior, y `change_xid` es `xid8`: las pruebas lo leen como `change_xid::text` y lo comparan en SQL. `statement_timeout = 120s` limita cada sentencia, no la transacción completa.
+- **Etapa 12:** anotar en `changes-from-stage-1.md` los cambios de esta etapa (Message de la Etapa 3 en la trazabilidad).

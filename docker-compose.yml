@@ -198,6 +198,8 @@ services:
       AO_DB_OWNER_PASSWORD: ${AO_DB_OWNER_PASSWORD}
       AO_DB_APP_PASSWORD: ${AO_DB_APP_PASSWORD}
       DB_EVIDENCE_PASSWORD: ${DB_EVIDENCE_PASSWORD}
+      SCH_ETL_EXTRACTOR_PASSWORD: ${SCH_ETL_EXTRACTOR_PASSWORD}
+      CAT_ETL_EXTRACTOR_PASSWORD: ${CAT_ETL_EXTRACTOR_PASSWORD}
     volumes:
       - ./database:/bootstrap:ro
     networks:
@@ -859,6 +861,9 @@ services:
     profiles: ["tools"]
     environment:
       <<: *analytics-pipeline-env
+      # Tests only (Etapa 3 extraction contract): the scheduler runtime login, used to update an
+      # appointment through the service's actor role inside a transaction that is rolled back.
+      SCH_DB_APP_PASSWORD: ${SCH_DB_APP_PASSWORD}
     volumes:
       - lakehouse:/opt/medicitas/lake
       - ./analytics-plane:/opt/medicitas/analytics-plane:ro
