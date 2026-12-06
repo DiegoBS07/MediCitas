@@ -3,6 +3,7 @@
 Every publication writes new, immutable directories and never touches a published one:
 
 - dimensions: ``warehouse/<table>/pub=<publication_id>/`` (one file; they are small);
+- meta tables (Etapa 7): ``meta/<table>/pub=<publication_id>/``;
 - fact: ``warehouse/fact_appointment/scheduled_month=M/pub=<publication_id>/`` (one file per month:
   the rows are repartitioned by month, so the file count stays bounded).
 
@@ -26,10 +27,12 @@ from medicitas_analytics.domain.warehouse import (
     FACT_APPOINTMENT,
     FACT_DATA_SCHEMA,
     FACT_PARTITION_COLUMN,
+    META_SCHEMAS,
     WAREHOUSE_SCHEMAS,
 )
 
 PUBLICATION_COLUMN = "pub"
+TABLE_SCHEMAS = {**WAREHOUSE_SCHEMAS, **META_SCHEMAS}
 FILES_PER_DIMENSION = 1
 
 
@@ -41,6 +44,8 @@ class LakePublicationStore:
     # -- non-partitioned tables -----------------------------------------------------------------------
     def table_location(self, table: str, publication_id: str) -> Path:
         PublicationId.parse(publication_id)
+        if table in META_SCHEMAS:
+            return self._lake.meta_publication_location(table, publication_id)
         return self._lake.publication_location(table, publication_id)
 
     def write_table(self, table: str, publication_id: str, rows: DataFrame) -> str:
@@ -49,7 +54,8 @@ class LakePublicationStore:
         return str(location)
 
     def read_table(self, table: str, publication_id: str) -> DataFrame:
-        return self._spark.read.schema(WAREHOUSE_SCHEMAS[table]).parquet(str(self.table_location(table, publication_id)))
+        location = str(self.table_location(table, publication_id))
+        return self._spark.read.schema(TABLE_SCHEMAS[table]).parquet(location)
 
     # -- fact partitions --------------------------------------------------------------------------------
     def partition_location(self, month: str, publication_id: str) -> Path:

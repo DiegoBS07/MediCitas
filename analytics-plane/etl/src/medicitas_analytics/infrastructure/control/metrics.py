@@ -16,6 +16,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from medicitas_analytics.config.settings import PostgresConnection
+from medicitas_analytics.domain.publications import RunSummary
 from medicitas_analytics.domain.facts import FactCounts
 from medicitas_analytics.domain.reconciliation import StageCounts
 
@@ -135,3 +136,13 @@ class RunMetricsRepository:
                 run_id, dag_run_id, mode, list(batch_ids), publication_id, *columns.values(),
                 Jsonb({task: round(duration_seconds, 3)}), STAGED_RUN_STATUS,
             ))
+
+    def runs_of_publication(self, publication_id: str) -> list[RunSummary]:
+        """The counters of every run that built ``publication_id`` (for ``meta.pipeline_runs``)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                sql.SQL("SELECT run_id, rows_read, rows_valid, rows_rejected, rows_inserted + rows_updated FROM {} "
+                        "WHERE publication_id = %s ORDER BY started_at, run_id")
+                .format(sql.Identifier(self._schema, "run_metrics")), (publication_id,),
+            ).fetchall()
+        return [RunSummary(*row) for row in rows]

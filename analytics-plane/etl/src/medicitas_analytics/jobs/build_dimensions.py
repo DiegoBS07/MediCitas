@@ -23,7 +23,7 @@ from pyspark.sql import SparkSession
 
 from medicitas_analytics.application.dimensions import BuildDimensions
 from medicitas_analytics.config import AnalyticsConfig
-from medicitas_analytics.infrastructure.catalog import MetastoreCatalog
+from medicitas_analytics.infrastructure.catalog import MetastoreCatalog, SparkSqlRunner
 from medicitas_analytics.infrastructure.control import (
     ControlRepository,
     PublicationJournalRepository,
@@ -40,15 +40,14 @@ APP_NAME = "medicitas-build-dimensions"
 
 
 def build_dimensions_use_case(config: AnalyticsConfig, spark: SparkSession) -> BuildDimensions:
-    warehouse = config.space.warehouse_database
     return BuildDimensions(
         spark=spark,
         batches=ControlRepository(config.control, config.control_schema),
         journal=PublicationJournalRepository(config.control, config.control_schema),
         staged=CatalogStagedTables(spark, config.space.staging_database),
-        published=CatalogPublishedWarehouse(spark, warehouse),
+        published=CatalogPublishedWarehouse(spark, config.space),
         store=LakePublicationStore(spark, config.lake),
-        catalog=MetastoreCatalog(spark, warehouse),
+        catalog=MetastoreCatalog(SparkSqlRunner(spark), config.space),
         metrics=RunMetricsRepository(config.control, config.control_schema),
     )
 

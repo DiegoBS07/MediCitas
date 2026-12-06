@@ -25,6 +25,7 @@ DEFAULT_EXTRACT_ROWS_PER_FILE = 100_000
 SCHEDULER_CONNECTION_VARIABLE = "AIRFLOW_CONN_OLTP_SCHEDULER"
 CATALOG_CONNECTION_VARIABLE = "AIRFLOW_CONN_OLTP_CATALOG"
 CONTROL_CONNECTION_VARIABLE = "AIRFLOW_CONN_ANALYTICS_CONTROL"
+THRIFT_CONNECTION_VARIABLE = "AIRFLOW_CONN_SPARK_THRIFT"
 SPACE_VARIABLE = "ANALYTICS_ENV"
 FAULT_POINT_VARIABLE = "MEDICITAS_FAULT_POINT"
 
@@ -81,6 +82,26 @@ class PostgresConnection:
 
 
 @dataclass(frozen=True)
+class ThriftEndpoint:
+    """The Spark Thrift Server (HiveServer2 protocol), from ``AIRFLOW_CONN_SPARK_THRIFT``. The
+    publication jobs run their catalog statements there, so its metadata cache is invalidated by
+    the same session Superset reads through (step 7.3)."""
+
+    host: str
+    port: int
+    username: str
+
+    @classmethod
+    def from_airflow_json(cls, raw: str) -> ThriftEndpoint:
+        try:
+            connection = json.loads(raw)
+            return cls(host=connection["host"], port=int(connection["port"]),
+                       username=connection.get("login") or "medicitas-pipeline")
+        except (ValueError, KeyError, TypeError) as error:
+            raise ConfigurationError(f"invalid Airflow connection JSON: {error}") from None
+
+
+@dataclass(frozen=True)
 class SparkSettings:
     """Memory profile of the local Spark jobs (decision D07.8)."""
 
@@ -99,10 +120,16 @@ class AnalyticsConfig:
     fault_point: str | None = None
     extract_itersize: int = DEFAULT_EXTRACT_ITERSIZE
     extract_rows_per_file: int = DEFAULT_EXTRACT_ROWS_PER_FILE
+    thrift: ThriftEndpoint | None = None
 
     @property
     def control_schema(self) -> str:
         return self.space.control_schema
+
+    def require_thrift(self) -> ThriftEndpoint:
+        if self.thrift is None:
+            raise ConfigurationError(f"environment variable {THRIFT_CONNECTION_VARIABLE} must be set")
+        return self.thrift
 
     @classmethod
     def from_environment(
@@ -131,4 +158,6 @@ class AnalyticsConfig:
                 local_cores=local_cores,
             ),
             fault_point=fault_point or environ.get(FAULT_POINT_VARIABLE) or None,
+            thrift=ThriftEndpoint.from_airflow_json(environ[THRIFT_CONNECTION_VARIABLE])
+            if environ.get(THRIFT_CONNECTION_VARIABLE) else None,
         )

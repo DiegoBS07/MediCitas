@@ -89,3 +89,11 @@ class LakePaths:
     @property
     def meta_root(self) -> Path:
         return self.space_root / "meta"
+
+    def meta_publication_location(self, table: str, publication_id: str) -> Path:
+        """``meta/<table>/pub=<publication_id>/`` (``load_status``, ``pipeline_runs``; Etapa 7)."""
+        return self.meta_root / table / f"pub={publication_id}"
+
+    def gate_location(self, state: str) -> Path:
+        """``meta/gate/open`` or ``meta/gate/locked``: the two immutable one-row gate directories (D05.3)."""
+        return self.meta_root / "gate" / state.lower()

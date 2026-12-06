@@ -118,3 +118,14 @@ class SwapEntry:
     old_location: str | None
     new_location: str
     status: SwapStatus = SwapStatus.PENDING
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    """The ``run_metrics`` counters of one run that built a publication (``meta.pipeline_runs``)."""
+
+    run_id: str
+    rows_read: int
+    rows_valid: int
+    rows_rejected: int
+    rows_applied: int

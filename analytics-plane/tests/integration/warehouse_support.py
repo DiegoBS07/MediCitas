@@ -15,6 +15,8 @@ from medicitas_analytics.config import AnalyticsConfig, ExecutionSpace
 from medicitas_analytics.domain.schemas import QUARANTINE_TABLE, STAGING_TABLES
 from medicitas_analytics.domain.warehouse import (
     FACT_APPOINTMENT,
+    GATE_OPEN,
+    GATE_TABLE,
     META_SCHEMAS,
     REBUILT_DIMENSIONS,
     STATIC_DIMENSIONS,
@@ -55,6 +57,7 @@ def reset_test_warehouse(config: AnalyticsConfig) -> None:
     tables = {f"{warehouse}.{name}": lake.publication_location(name, "initial")
               for name in (*STATIC_DIMENSIONS, *REBUILT_DIMENSIONS)}
     tables.update({f"{meta}.{name}": lake.meta_root / name / INITIAL_DIRECTORY for name in META_SCHEMAS})
+    tables[f"{meta}.{GATE_TABLE}"] = lake.gate_location(GATE_OPEN)
 
     with thrift_cursor() as cursor:
         for table in (*STAGING_TABLES.values(), QUARANTINE_TABLE):
@@ -76,3 +79,14 @@ def reset_test_warehouse(config: AnalyticsConfig) -> None:
                 shutil.rmtree(directory)
     for directory in lake.warehouse_table(FACT_APPOINTMENT).glob("scheduled_month=*"):
         shutil.rmtree(directory)
+    for name in META_SCHEMAS:
+        for directory in (lake.meta_root / name).glob("pub=*"):
+            if directory.name != INITIAL_DIRECTORY:
+                shutil.rmtree(directory)
+
+
+def run_python_job(module: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """A job that runs without Spark (publish, recover, gc), in its own process as the DAG runs it."""
+    environment = {key: value for key, value in os.environ.items() if key != "MEDICITAS_FAULT_POINT"}
+    return subprocess.run([sys.executable, "-m", module, "--env", "test", *args], env=environment,
+                          capture_output=True, text=True, timeout=JOB_TIMEOUT_SECONDS)

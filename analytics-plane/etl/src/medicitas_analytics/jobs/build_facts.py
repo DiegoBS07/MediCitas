@@ -23,7 +23,7 @@ from pyspark.sql import SparkSession
 
 from medicitas_analytics.application.facts import BuildFacts
 from medicitas_analytics.config import AnalyticsConfig
-from medicitas_analytics.infrastructure.catalog import MetastoreCatalog
+from medicitas_analytics.infrastructure.catalog import MetastoreCatalog, SparkSqlRunner
 from medicitas_analytics.infrastructure.control import PublicationJournalRepository, RunMetricsRepository
 from medicitas_analytics.infrastructure.spark import create_spark_session
 from medicitas_analytics.infrastructure.staging import CatalogStagedTables
@@ -40,13 +40,12 @@ APP_NAME = "medicitas-build-facts"
 
 
 def build_facts_use_case(config: AnalyticsConfig, spark: SparkSession) -> BuildFacts:
-    warehouse = config.space.warehouse_database
     return BuildFacts(
         journal=PublicationJournalRepository(config.control, config.control_schema),
         staged=CatalogStagedTables(spark, config.space.staging_database),
-        published=CatalogPublishedWarehouse(spark, warehouse),
+        published=CatalogPublishedWarehouse(spark, config.space),
         store=LakePublicationStore(spark, config.lake),
-        catalog=MetastoreCatalog(spark, warehouse),
+        catalog=MetastoreCatalog(SparkSqlRunner(spark), config.space),
         stale_records=QuarantineStaleRecords(spark, config.lake, config.space.staging_database),
         metrics=RunMetricsRepository(config.control, config.control_schema),
     )

@@ -39,6 +39,9 @@ FACT_APPOINTMENT = "fact_appointment"
 
 LOAD_STATUS = "load_status"
 PIPELINE_RUNS = "pipeline_runs"
+GATE_TABLE = "publication_gate"
+GATE_OPEN = "OPEN"
+GATE_LOCKED = "LOCKED"
 
 # Rebuilt in every publication (small, D04.2) / generated once and then left as published (step 6.1).
 REBUILT_DIMENSIONS: tuple[str, ...] = (DIM_CLINIC, DIM_SERVICE, DIM_PROFESSIONAL)

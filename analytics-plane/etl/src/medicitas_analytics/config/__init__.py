@@ -6,6 +6,7 @@ from medicitas_analytics.config.settings import (
     ConfigurationError,
     PostgresConnection,
     SparkSettings,
+    ThriftEndpoint,
 )
 from medicitas_analytics.config.spaces import ExecutionSpace
 
@@ -16,4 +17,5 @@ __all__ = [
     "LakePaths",
     "PostgresConnection",
     "SparkSettings",
+    "ThriftEndpoint",
 ]

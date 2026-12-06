@@ -19,7 +19,7 @@ from medicitas_analytics.application.frames import conform
 from medicitas_analytics.domain.normalization import local_date_key, local_month, local_timestamp
 from medicitas_analytics.domain.schemas import STAGING_SCHEMAS
 from medicitas_analytics.domain.sources import Source
-from medicitas_analytics.domain.warehouse import WAREHOUSE_SCHEMAS
+from medicitas_analytics.domain.warehouse import META_SCHEMAS, WAREHOUSE_SCHEMAS
 from staging_samples import CLINIC_CR, CLINIC_PA, PROFESSIONAL, SERVICE, SPECIALTY, appointment_id
 
 SPECIALTY_2 = "40000000-0000-4000-8000-000000000002"
@@ -48,7 +48,7 @@ def staged(spark: SparkSession, source: Source, rows: Sequence[Mapping[str, Any]
 
 
 def empty(spark: SparkSession, table: str) -> DataFrame:
-    return spark.createDataFrame([], WAREHOUSE_SCHEMAS[table])
+    return spark.createDataFrame([], {**WAREHOUSE_SCHEMAS, **META_SCHEMAS}[table])
 
 
 def appointment(n: int = 1, *, batch_id: str = BATCH_1, version: int = 1, status: str = "booked",

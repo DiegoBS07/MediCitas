@@ -32,8 +32,23 @@ def _apply_ddl(spark: SparkSession, files: list[Path], lake_root: Path) -> None:
         text = path.read_text(encoding="utf-8")
         text = text.replace("${env_suffix}", DDL_SUFFIX).replace("${lake_root}", str(lake_root))
         text = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("--"))
-        for statement in filter(None, (part.strip() for part in text.split(";"))):
+        for statement in filter(None, (part.strip() for part in _statements(text))):
             spark.sql(statement)
+
+
+def _statements(text: str) -> list[str]:
+    """Splits on ';' outside single-quoted literals (the gate's error message contains one)."""
+    statements, current, quoted = [], [], False
+    for char in text:
+        if char == "'":
+            quoted = not quoted
+        if char == ";" and not quoted:
+            statements.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    statements.append("".join(current))
+    return statements
 
 
 def _location(spark: SparkSession, table: str) -> str:
@@ -58,6 +73,34 @@ def test_warehouse_and_meta_ddl_match_the_schemas(spark: SparkSession, analytics
         name = table.split(".")[1]
         suffix = f"/{name}" if name == FACT_APPOINTMENT else f"/{name}/pub=initial"
         assert _location(spark, table).endswith(suffix), table
+
+
+VIEW_LABELS = ("tenant_id", "clinic_name", "status_label_es", "status_order", "scheduled_date", "scheduled_month",
+               "created_date", "professional_name", "professional_specialty", "service_name", "service_specialty")
+
+
+@pytest.mark.e2("E2-9")
+def test_exposed_views_carry_the_labels_and_the_tenant(spark: SparkSession, analytics_plane_root: Path,
+                                                       tmp_path: Path) -> None:
+    """Preparation: 00, 01, 20, 21 and 30_views.sql applied to an in-memory catalog. Expected: the three
+    views of contract C8 exist; v_appointment_analytics has the fact's measures and flags plus the
+    labels of C8; every view keeps tenant_id for the Superset RLS (D09.2); the view text checks the
+    gate twice (join condition and scalar subquery, developers' decision, Etapa 7)."""
+    ddl = analytics_plane_root / "sql" / "ddl"
+    _apply_ddl(spark, [ddl / name for name in ("00_databases.sql", "01_gate.sql", "20_dw.sql", "21_meta.sql",
+                                               "30_views.sql")], tmp_path)
+    database = f"medicitas_dw{DDL_SUFFIX}"
+
+    analytics = spark.table(f"{database}.v_appointment_analytics").columns
+    assert set(VIEW_LABELS) <= set(analytics)
+    assert {"lead_time_hours", "is_booked", "is_attended", "is_no_show", "is_cancelled", "is_rescheduled"} \
+        <= set(WAREHOUSE_SCHEMAS[FACT_APPOINTMENT].fieldNames()) & set(analytics)
+    assert spark.table(f"{database}.v_load_status").columns == [
+        "tenant_id", "clinic_name", "publication_id", "completed_at_utc", "batch_ids"]
+    assert "tenant_id" in spark.table(f"{database}.v_pipeline_operations").columns
+    views_sql = (ddl / "30_views.sql").read_text(encoding="utf-8")
+    assert views_sql.count("CROSS JOIN medicitas_meta${env_suffix}.publication_gate g") == 3
+    assert views_sql.count("FROM medicitas_meta${env_suffix}.publication_gate gs)") == 3
 
 
 @pytest.mark.e2("E2-10")

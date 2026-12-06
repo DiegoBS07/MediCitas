@@ -625,3 +625,70 @@ spark-submit … <site-packages>/medicitas_analytics/jobs/build_facts.py [--env 
 
 - **Etapa 7:** validar (7.1) puede reutilizar `application/dimensions/validation.py` y `application/facts/validation.py` (`fact_violations` recibe las dimensiones que expondrá la publicación). El diario ya tiene, por entrada, `old_location`/`new_location` como rutas planas (sin `file:`); `old_location` NULL = partición nueva (`ADD PARTITION`). Las tablas no particionadas pasan de `pub=initial` a `pub=<id>` con `SET LOCATION`. Las tablas `meta.load_status`/`meta.pipeline_runs` siguen en `pub=initial`. Al publicar: `warehouse_apply` → `PUBLISHED` con `publication_id`; `gc` debe conservar `pub=initial` mientras alguna publicación no terminada lo tenga como `old_location`.
 - **Etapa 8:** `spark_build_dimensions` y `spark_build_facts` se llaman con el mismo `--run-id`/`--dag-run-id`. `build_dimensions` registra el `publication_id` en el diario y en su última línea de log; `build_facts` toma la única publicación abierta si no se le pasa `--publication-id`. Ambos son reejecutables mientras la publicación esté `PLANNED`/`STAGED`; con una `VALIDATED` o posterior abierta terminan con código 1 hasta que `recover` la cierre. Sin lotes `STAGED`, ambos terminan con 0 sin hacer nada.
+
+## Etapa 7 — Publicación, compuerta y recuperación
+
+La publicación que la Etapa 6 dejó en `STAGED` se valida completa, se hace visible con swaps atómicos del metastore registrados en el diario y con la compuerta cerrada, y se recupera de forma determinista si algo se interrumpe. Las consultas analíticas nunca ven una publicación a medias: mientras la compuerta está `LOCKED`, todas las vistas fallan con *"Capa analítica en publicación o recuperación; intente más tarde"*.
+
+### Código (pasos 7.1–7.8)
+
+| Capa | Módulo | Responsabilidad |
+|---|---|---|
+| `sql/ddl/` | `30_views.sql` | `v_appointment_analytics` (hecho + etiquetas de C8, con `tenant_id`), `v_load_status` y `v_pipeline_operations`, todas protegidas por la compuerta |
+| `application/publication/` | `validate_publication.py`, `checks.py`, `meta.py` | Paso 7.1: construye `meta.load_status` y `meta.pipeline_runs` en `meta/<tabla>/pub=<id>/` (con sus entradas `PENDING`) y valida la publicación tal como quedará expuesta → `VALIDATED` o `FAILED` |
+| | `gate.py` | Compuerta: `lock()`/`unlock()` = un `SET LOCATION` atómico a `meta/gate/locked|open` + `REFRESH TABLE`; el estado se lee de la ubicación en el catálogo |
+| | `protocol.py` | Roll-forward y roll-back de una publicación a partir del diario; puntos de falla `publish.after_k_swaps` y `publish.before_unlock` |
+| | `publish.py`, `recover.py`, `gc.py` | Casos de uso `PublishPublication`, `RecoverPublications` y `CollectPublications` (K = 3) |
+| `infrastructure/catalog/` | `metastore.py`, `sql.py` | Fachada del metastore (paso 7.2): ubicaciones, `set_table_location`, `add_partition`, `set_partition_location`, `drop_partition`, `refresh`; todas idempotentes. Recibe un `SqlRunner`: `spark.sql` en los jobs de Spark o el Thrift Server (PyHive) en los de publicación |
+| `infrastructure/control/` | `publications.py`, `metrics.py` | Transiciones del diario (`advance`, `mark_entry`, `complete` = diario `COMPLETED` + `warehouse_apply = PUBLISHED` en una transacción), ubicaciones referenciadas por publicaciones abiertas, resumen de corridas para `pipeline_runs` |
+| `jobs/` | `validate_publication.py` (Spark), `publish.py`, `recover.py`, `gc_publications.py` (sin Spark), `publication_wiring.py` | Entrypoints; los tres últimos abren una única sesión del Thrift Server |
+
+```
+spark-submit … <site-packages>/medicitas_analytics/jobs/validate_publication.py [--env …] [--publication-id <pub-…>]
+python -m medicitas_analytics.jobs.publish [--env …] [--publication-id <pub-…>] [--fault-point publish.after_k_swaps[:K]|publish.before_unlock]
+python -m medicitas_analytics.jobs.recover [--env …]
+python -m medicitas_analytics.jobs.gc_publications [--env …] [--keep 3] [--dry-run]
+```
+
+### Protocolo
+
+1. **Validar** (`STAGED` → `VALIDATED`/`FAILED`). Antes de validar se escriben las tablas meta, así cualquier roll-forward posterior tiene todos sus directorios completos. Controles: dimensiones (6.3) tal como quedarán expuestas; filas del hecho preparadas (obligatorios, FK, estado); hecho nuevo completo con `(tenant_id, appointment_id)` único, ninguna cita publicada desaparece, `applied_version` no decrece; por partición afectada `nuevo = previo − salientes + entrantes`, y cada entrante viene de los lotes o de otra partición; compuerta con exactamente una fila; `load_status` con una fila por clínica. Si algo falla, la publicación queda `FAILED` sin haber tocado nada visible y los lotes siguen `STAGED`.
+2. **Publicar** (`VALIDATED` → `LOCKED` → `SWAPPING` → `COMPLETED`). Cierra la compuerta, aplica cada entrada `PENDING` (tabla: `SET LOCATION`; partición existente: `PARTITION … SET LOCATION`; partición nueva: `ADD PARTITION`) y la marca `SWAPPED` justo después; luego `REFRESH TABLE`, completa el diario y los lotes en una sola transacción y abre la compuerta. Repetirla sobre una publicación `COMPLETED` no hace nada.
+3. **Recuperar** (primera tarea de cada corrida). Una publicación `VALIDATED`/`LOCKED`/`SWAPPING` se termina (roll-forward de las entradas `PENDING`); una `PLANNED`/`STAGED` se deshace: cada `SWAPPED` vuelve a su `old_location` o se borra la partición que se agregó, y todo queda `ROLLED_BACK`. Después hace `REFRESH` de todas las tablas y abre la compuerta si quedó cerrada (por ejemplo, una caída entre `COMPLETED` y la apertura). Es idempotente.
+4. **GC** (D05.4). Por tabla y por partición conserva lo que el metastore referencia, lo que una publicación sin terminar puede necesitar (sus ubicaciones viejas y nuevas, o su id si aún está construyendo) y las últimas K = 3 publicaciones `COMPLETED`; borra el resto: publicaciones revertidas o fallidas y huérfanos de construcciones interrumpidas. `pub=initial` nunca se borra.
+
+### Decisiones de los desarrolladores tomadas en la Etapa 7 (2026-12-06)
+
+1. **Vistas C8 con doble chequeo de la compuerta.** Con la forma literal de C8 (`CROSS JOIN publication_gate g WHERE CASE … raise_error … END`), Spark elimina el join cuando alguna tabla está vacía y la vista devolvía 0 filas con la compuerta cerrada (verificado en el Thrift Server). Se conserva esa condición y se agrega `AND (SELECT CASE … raise_error … END FROM publication_gate)`, que se evalúa siempre.
+
+### Detalles de implementación (sin cambio de arquitectura)
+
+- **Publicación por el Thrift Server.** `publish`, `recover` y `gc` no arrancan Spark: ejecutan los `ALTER TABLE` y `REFRESH TABLE` en la sesión única del Thrift Server (la misma por la que consulta Superset), así su caché queda invalidada en el acto. `validate_publication` sí es Spark, porque lee datos.
+- **Límite declarado de la compuerta.** Si el hecho todavía no tiene ninguna partición registrada, Spark sabe al planificar que está vacío y descarta la consulta entera, incluida la subconsulta. Mientras tanto `v_appointment_analytics` devuelve 0 filas en vez del error. Solo pasa antes de que la primera publicación registre su primera partición, y esas 0 filas son exactamente el estado anterior (nada publicado): nunca un resultado parcial. `v_load_status` y `v_pipeline_operations` sí fallan con la compuerta cerrada aunque estén vacías.
+- **`meta.load_status`**: una fila por clínica real (sin inferidas ni `-2`); `completed_at_utc` es el instante en que la publicación quedó validada (su contenido ya es final). **`meta.pipeline_runs`**: historial anterior + una fila por corrida que construyó la publicación, con `tenant_id` NULL (corrida completa) y `rows_applied = insertadas + actualizadas`. Su estado es `COMPLETED`, porque solo se vuelve visible si la publicación se completa.
+- **PyHive y DDL.** Spark responde a un `ALTER` con un esquema vacío que PyHive no puede leer, así que el ejecutor solo lee filas en `SELECT`/`SHOW`/`DESCRIBE`/`WITH`. La primera prueba en `main` falló justo ahí, con la compuerta ya cerrada y el diario en `VALIDATED`; tras el arreglo, `publish` terminó la publicación desde ese estado (roll-forward real).
+- `CatalogPublishedWarehouse` y el almacén de publicaciones ahora enrutan las tablas meta a `medicitas_meta[_env]` y `meta/<tabla>/pub=<id>/`; `AnalyticsConfig.thrift` sale de `AIRFLOW_CONN_SPARK_THRIFT`.
+
+### Pruebas (paso 7.9)
+
+| Archivo | Marcadores | Qué prueba |
+|---|---|---|
+| `tests/unit/test_publication_protocol.py` | `e2("E2-8")`, `ca("CA4")` | Con dobles del metastore y del diario: la compuerta se cierra antes del primer swap y se abre después de `COMPLETED`; partición existente movida y nueva agregada; publicar dos veces no hace nada; no se publica sin `VALIDATED`; falla tras k swaps → compuerta cerrada, `SWAPPING`, y `recover` aplica solo las `PENDING`; falla antes de abrir → `recover` completa; roll-back exacto (ubicación vieja restaurada, partición nueva borrada); `STAGED` abandonada se revierte sin swaps; compuerta cerrada sin publicación pendiente se abre; ubicación desconocida de la compuerta se rechaza |
+| `tests/unit/test_publication_gc.py` | `e2("E2-8")` | Conserva lo referenciado, lo de publicaciones sin terminar y las últimas K completadas; borra revertidas, antiguas y huérfanas; con K = 1 nunca borra lo referenciado; `--dry-run` |
+| `tests/unit/test_publication_checks.py` | `e2("E2-8")`, `e2("E2-9")`, `ca("CA4")` | Publicación correcta con balance por partición (cambio de mes y cita nueva); cita perdida, duplicado, versión que retrocede, fila entrante sin origen y compuerta con 0/2/desconocida filas son detectados; `load_status` sin inferidas; `pipeline_runs` conserva historial y reemplaza la publicación |
+| `tests/unit/test_warehouse_model.py` | `e2("E2-9")` (nueva prueba) | `30_views.sql` aplicado en un catálogo en memoria: columnas de C8, `tenant_id` en las tres vistas y doble chequeo de la compuerta |
+| `tests/integration/test_publication.py` | `e2("E2-8")`, `e2("E2-9")`, `ca("CA1")`, `ca("CA4")` | Espacio `test`, jobs reales: (1) lote inicial publicado, consultado desde una sesión nueva, `load_status`/`pipeline_runs`; `publish` y `recover` repetidos sin efecto; `gc --keep 1` no borra nada referenciado. (2) Cancelación real + incremental con falla `publish.after_k_swaps:3` → las tres vistas fallan con el mensaje de la compuerta y el diario queda en `SWAPPING`; `recover` → `COMPLETED`, ninguna cita desaparece, solo cambia la cancelada. (3) Falla `publish.before_unlock` → vistas bloqueadas hasta `recover`. (4) Publicación `STAGED` interrumpida antes de validar → `ROLLED_BACK`, ubicaciones del catálogo idénticas, mismas filas, lote sigue `STAGED` |
+
+### Verificación (criterios de aceptación de la Etapa 7, 2026-12-06)
+
+| Criterio | Resultado |
+|---|---|
+| El lote inicial queda publicado y `count(*)` de `v_appointment_analytics` desde una sesión nueva coincide con los hechos en alcance del OLTP | ✅ `warehouse-ddl` creó las vistas en los 3 espacios. En `main`, `validate_publication` → `VALIDATED` (particiones 2026-10/11/12: 402/1140/774, todas entrantes) y `publish` → 10 swaps, publicación `pub-20261206T082833Z-dda7214a` `COMPLETED`, lote `PUBLISHED`, compuerta `OPEN`. `SELECT count(*) FROM medicitas_dw.v_appointment_analytics` = **2316** = `count(*)` de `scheduling.appointments` con estado en alcance (2316). `v_load_status`: 3 clínicas; `v_pipeline_operations`: 1 corrida. Un segundo `publish` y un `recover` no cambian nada |
+| CA1: tras reiniciar `hive-metastore` y `spark-thrift-server`, una sesión nueva consulta las tablas | ✅ `docker compose restart hive-metastore spark-thrift-server` → ambos `healthy`; desde una sesión nueva de beeline: `v_appointment_analytics` 2316, `fact_appointment` 2316, `v_load_status` 3, compuerta `OPEN` |
+| Pruebas de 7.9 | ✅ `docker compose run --rm analytics-tests pytest` → 359 passed (unitarias + integración de las Etapas 2–7) |
+| Suite Vitest de la Etapa 1 | No aplica: la etapa no toca el OLTP ni el compose (las pruebas CA4 cancelan citas futuras reales de la semilla, como en la Etapa 4) |
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 8:** el DAG llama a `recover` primero; luego `spark_validate_publication` (Spark) y `spark_publish` → `python -m medicitas_analytics.jobs.publish`, que ya cierra la compuerta, hace los swaps, el `REFRESH` y abre la compuerta (las tareas `lock_gate`/`refresh_thrift_metadata`/`unlock_gate` del diseño del DAG pueden quedar como pasos de `publish` o envolver los mismos casos de uso). `gc_publications` al final. Código 1 de `validate_publication` es un fallo de datos (publicación `FAILED`, no reintentable); código 1 de `publish` deja la compuerta cerrada hasta que corra `recover`. El parámetro `fault_point` del DAG se pasa a `publish --fault-point`.
+- **Etapa 9:** Superset debe leer solo `v_appointment_analytics`, `v_load_status` (RLS por `tenant_id`) y `v_pipeline_operations` (administradores). Mientras la compuerta esté cerrada las consultas fallan con el mensaje de la compuerta y Superset no cachea el error.
