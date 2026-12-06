@@ -26,6 +26,20 @@ class MeasuredFile:
     sha256: str
 
 
+def measure_file(path: Path) -> MeasuredFile:
+    """SHA-256 of the compressed bytes and number of JSON Lines records of one raw file, streamed in
+    chunks. Raises OSError or gzip errors (``BadGzipFile``/``EOFError``) for missing or truncated files."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(_CHUNK), b""):
+            digest.update(chunk)
+    records = 0
+    with gzip.open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(_CHUNK), b""):
+            records += chunk.count(b"\n")
+    return MeasuredFile(records=records, sha256=digest.hexdigest())
+
+
 class RawBatchInspector:
     def __init__(self, lake: LakePaths) -> None:
         self._lake = lake
@@ -41,16 +55,7 @@ class RawBatchInspector:
     def measure(self, source: str, batch_id: str, file_name: str) -> MeasuredFile:
         """SHA-256 of the compressed bytes and number of JSON Lines records. Raises OSError or
         gzip errors (``BadGzipFile``/``EOFError``) for missing or truncated files."""
-        path = self.batch_directory(source, batch_id) / file_name
-        digest = hashlib.sha256()
-        with open(path, "rb") as handle:
-            for chunk in iter(lambda: handle.read(_CHUNK), b""):
-                digest.update(chunk)
-        records = 0
-        with gzip.open(path, "rb") as stream:
-            for chunk in iter(lambda: stream.read(_CHUNK), b""):
-                records += chunk.count(b"\n")
-        return MeasuredFile(records=records, sha256=digest.hexdigest())
+        return measure_file(self.batch_directory(source, batch_id) / file_name)
 
     def iter_records(self, source: str, batch_id: str) -> Iterator[dict[str, Any]]:
         manifest = self.read_manifest(source, batch_id)

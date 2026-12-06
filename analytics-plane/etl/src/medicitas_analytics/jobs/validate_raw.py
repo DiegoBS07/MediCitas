@@ -1,10 +1,12 @@
 """Entry point: validate COMPLETE raw batches and advance the checkpoint (step 4.6).
 
-    python -m medicitas_analytics.jobs.validate_raw [--mode initial|incremental] [--env main|test|perf]
-                                                    [--batch-id <id>]
+    python -m medicitas_analytics.jobs.validate_raw [--mode initial|incremental|fixture|perf ...]
+                                                    [--env main|test|perf] [--batch-id <id>]
 
-Without ``--batch-id`` every COMPLETE batch (of ``--mode``, if given) is validated in extraction
-order. Exits 1 if any batch fails validation.
+Without ``--batch-id`` every COMPLETE batch (of the ``--mode`` values, if given; the option can be
+repeated) is validated in extraction order. The DAG validates prepared batches with
+``--mode fixture --mode perf`` (step 8.3; ``perf`` since the generator of step 10.3). Exits 3 if any
+batch fails validation.
 """
 
 from __future__ import annotations
@@ -14,7 +16,6 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from medicitas_analytics.application.extract_batch import EXTRACTION_MODES
 from medicitas_analytics.application.validate_raw_batch import ValidateRawBatch
 from medicitas_analytics.config import AnalyticsConfig
 from medicitas_analytics.domain.batches import ExtractionMode
@@ -35,7 +36,8 @@ def build_validate_raw_batch(config: AnalyticsConfig) -> ValidateRawBatch:
 def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="medicitas_analytics.jobs.validate_raw",
                                      description=__doc__.splitlines()[0])
-    parser.add_argument("--mode", default=None, choices=[mode.value for mode in EXTRACTION_MODES])
+    parser.add_argument("--mode", action="append", default=None, choices=[mode.value for mode in ExtractionMode],
+                        help="validate only batches of this mode (repeatable)")
     parser.add_argument("--env", default=None, help="execution space (default: ANALYTICS_ENV or main)")
     parser.add_argument("--batch-id", default=None, help="validate only this batch")
     return parser.parse_args(argv)
@@ -47,8 +49,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     def body() -> int:
         config = AnalyticsConfig.from_environment(space=args.env)
         guard_lease(config)
-        mode = ExtractionMode(args.mode) if args.mode else None
-        outcomes = build_validate_raw_batch(config).run(batch_id=args.batch_id, mode=mode)
+        modes = frozenset(ExtractionMode(mode) for mode in args.mode) if args.mode else None
+        outcomes = build_validate_raw_batch(config).run(batch_id=args.batch_id, modes=modes)
         if not outcomes:
             logger.info("no COMPLETE batch to validate", extra={"fields": {"space": config.space.value}})
         failed = [outcome.batch_id for outcome in outcomes if not outcome.valid]

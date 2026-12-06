@@ -1,0 +1,223 @@
+# Expected values of the control set (step 10.2; decision D10.3). Derived BY HAND, row by row, from
+# tests/fixtures/control/source/ — never computed with the ETL. The derivation of every number is in
+# control-walkthrough.md (Spanish). Cross-review by a member other than the author is mandatory and is
+# recorded in the Message of Etapa 10 of new-instructions/trazabilidad-desarrollo.md.
+#
+# The three batches are applied one per run, in order, each in its own publication (test space).
+# Rates are compared with an absolute tolerance; null means "no denominator" (NULL, "Sin datos").
+# Breakdown "none" is the literal 'Todas' of sql/indicators/*.sql.
+
+tolerance: 0.000001
+batches:
+  - fixture-20261101T000000Z-1
+  - fixture-20261102T000000Z-2
+  - fixture-20261103T000000Z-3
+period: {from: "2026-09-01", to: "2026-12-31"}
+# November 2026 has no scheduled appointment: every indicator returns no rows.
+empty_period: {from: "2026-11-01", to: "2026-11-30"}
+
+clinics:
+  control-norte:
+    tenant_id: 90000000-0000-4000-8000-000000000001
+    name: Clínica Control Norte
+    facts: 12
+    # a: [periodo, desglose, estado, citas]
+    a:
+      none:
+        - ["2026-09", Todas, Atendida, 2]
+        - ["2026-09", Todas, Ausente, 1]
+        - ["2026-09", Todas, Cancelada, 1]
+        - ["2026-10", Todas, Atendida, 3]
+        - ["2026-10", Todas, Ausente, 2]
+        - ["2026-10", Todas, Cancelada, 1]
+        - ["2026-12", Todas, Reservada, 2]
+      professional:
+        - ["2026-09", Dra. Ana Control, Atendida, 1]
+        - ["2026-09", Dra. Ana Control, Ausente, 1]
+        - ["2026-09", Dr. Beto Control, Atendida, 1]
+        - ["2026-09", Dr. Beto Control, Cancelada, 1]
+        - ["2026-10", Dra. Ana Control, Atendida, 2]
+        - ["2026-10", Dra. Ana Control, Ausente, 1]
+        - ["2026-10", Dra. Ana Control, Cancelada, 1]
+        - ["2026-10", Dr. Beto Control, Atendida, 1]
+        - ["2026-10", Dr. Beto Control, Ausente, 1]
+        - ["2026-12", Dra. Ana Control, Reservada, 1]
+        - ["2026-12", Dr. Beto Control, Reservada, 1]
+      service:
+        - ["2026-09", Consulta general, Atendida, 1]
+        - ["2026-09", Consulta general, Ausente, 1]
+        - ["2026-09", Control pediátrico, Atendida, 1]
+        - ["2026-09", Control pediátrico, Cancelada, 1]
+        - ["2026-10", Consulta general, Atendida, 1]
+        - ["2026-10", Consulta general, Cancelada, 1]
+        - ["2026-10", Control pediátrico, Atendida, 2]
+        - ["2026-10", Control pediátrico, Ausente, 2]
+        - ["2026-12", Consulta general, Reservada, 1]
+        - ["2026-12", Control pediátrico, Reservada, 1]
+    # b: desglose -> [ausentes, denominador, tasa_ausentismo]
+    b:
+      none: {Todas: [3, 8, 0.375]}
+      professional: {Dra. Ana Control: [2, 5, 0.4], Dr. Beto Control: [1, 3, 0.333333333]}
+      service: {Consulta general: [1, 3, 0.333333333], Control pediátrico: [2, 5, 0.4]}
+    # c: desglose -> [canceladas, denominador, tasa_cancelacion]
+    c:
+      none: {Todas: [2, 12, 0.166666667]}
+      professional: {Dra. Ana Control: [1, 7, 0.142857143], Dr. Beto Control: [1, 5, 0.2]}
+      service: {Consulta general: [1, 5, 0.2], Control pediátrico: [1, 7, 0.142857143]}
+    # d: desglose -> [citas (not rescheduled), anticipacion_promedio_horas]
+    d:
+      none: {Todas: [12, 246.0]}
+      professional: {Dra. Ana Control: [7, 298.285714286], Dr. Beto Control: [5, 172.8]}
+      service: {Consulta general: [5, 355.2], Control pediátrico: [7, 168.0]}
+
+  control-sur:
+    tenant_id: 90000000-0000-4000-8000-000000000002
+    name: Clínica Control Sur
+    facts: 8
+    a:
+      none:
+        - ["2026-09", Todas, Atendida, 2]
+        - ["2026-10", Todas, Ausente, 1]
+        - ["2026-10", Todas, Cancelada, 1]
+        - ["2026-10", Todas, Reprogramada, 2]
+        - ["2026-12", Todas, Reservada, 2]
+      professional:
+        - ["2026-09", Dr. Carlos Control, Atendida, 2]
+        - ["2026-10", Dr. Carlos Control, Reprogramada, 2]
+        - ["2026-10", Dra. Diana Control, Ausente, 1]
+        - ["2026-10", Dra. Diana Control, Cancelada, 1]
+        - ["2026-12", Dr. Carlos Control, Reservada, 1]
+        - ["2026-12", Dra. Diana Control, Reservada, 1]
+      service:
+        - ["2026-09", Consulta general, Atendida, 1]
+        - ["2026-09", Control pediátrico, Atendida, 1]
+        - ["2026-10", Consulta general, Reprogramada, 2]
+        - ["2026-10", Control pediátrico, Ausente, 1]
+        - ["2026-10", Control pediátrico, Cancelada, 1]
+        - ["2026-12", Consulta general, Reservada, 1]
+        - ["2026-12", Control pediátrico, Reservada, 1]
+    b:
+      none: {Todas: [1, 3, 0.333333333]}
+      professional: {Dr. Carlos Control: [0, 2, 0.0], Dra. Diana Control: [1, 1, 1.0]}
+      service: {Consulta general: [0, 1, 0.0], Control pediátrico: [1, 2, 0.5]}
+    c:
+      none: {Todas: [1, 6, 0.166666667]}
+      professional: {Dr. Carlos Control: [0, 3, 0.0], Dra. Diana Control: [1, 3, 0.333333333]}
+      service: {Consulta general: [0, 2, 0.0], Control pediátrico: [1, 4, 0.25]}
+    d:
+      none: {Todas: [6, 532.0]}
+      professional: {Dr. Carlos Control: [3, 608.0], Dra. Diana Control: [3, 456.0]}
+      service: {Consulta general: [2, 852.0], Control pediátrico: [4, 372.0]}
+
+  control-istmo:
+    tenant_id: 90000000-0000-4000-8000-000000000003
+    name: Clínica Control Istmo
+    facts: 4
+    a:
+      none:
+        - ["2026-09", Todas, Cancelada, 1]
+        - ["2026-10", Todas, Reservada, 1]
+        - ["2026-10", Todas, Cancelada, 1]
+        - ["2026-12", Todas, Reservada, 1]
+      professional:
+        - ["2026-09", Dra. Fabiola Control, Cancelada, 1]
+        - ["2026-10", Dr. Ernesto Control, Reservada, 1]
+        - ["2026-10", Dr. Ernesto Control, Cancelada, 1]
+        - ["2026-12", Dra. Fabiola Control, Reservada, 1]
+      service:
+        - ["2026-09", Control pediátrico, Cancelada, 1]
+        - ["2026-10", Consulta general, Reservada, 1]
+        - ["2026-10", Consulta general, Cancelada, 1]
+        - ["2026-12", Control pediátrico, Reservada, 1]
+    # The group with a null denominator: no outcomes, so b is NULL ("Sin datos").
+    b:
+      none: {Todas: [0, 0, null]}
+      professional: {Dr. Ernesto Control: [0, 0, null], Dra. Fabiola Control: [0, 0, null]}
+      service: {Consulta general: [0, 0, null], Control pediátrico: [0, 0, null]}
+    c:
+      none: {Todas: [2, 4, 0.5]}
+      professional: {Dr. Ernesto Control: [1, 2, 0.5], Dra. Fabiola Control: [1, 2, 0.5]}
+      service: {Consulta general: [1, 2, 0.5], Control pediátrico: [1, 2, 0.5]}
+    d:
+      none: {Todas: [4, 282.0]}
+      professional: {Dr. Ernesto Control: [2, 180.0], Dra. Fabiola Control: [2, 384.0]}
+      service: {Consulta general: [2, 180.0], Control pediátrico: [2, 384.0]}
+
+# Staging of each batch: read = valid + rejected + duplicate + deferred + out_of_scope (appointments).
+staging:
+  fixture-20261101T000000Z-1: {read: 19, valid: 17, rejected: 0, duplicate: 0, deferred: 1, out_of_scope: 1}
+  fixture-20261102T000000Z-2: {read: 23, valid: 10, rejected: 10, duplicate: 1, deferred: 1, out_of_scope: 1}
+  fixture-20261103T000000Z-3: {read: 5, valid: 5, rejected: 0, duplicate: 0, deferred: 0, out_of_scope: 0}
+
+# Fact outcome of each batch (reconciliation by version, FactPlanner).
+facts:
+  fixture-20261101T000000Z-1: {inserted: 17, updated: 0, already_applied: 0, stale: 0}
+  fixture-20261102T000000Z-2: {inserted: 5, updated: 5, already_applied: 0, stale: 0}
+  fixture-20261103T000000Z-3: {inserted: 2, updated: 1, already_applied: 1, stale: 1}
+total_facts: 24
+
+# Quarantine: appointment id suffix (9d000000-0000-4000-8000-000000000NNN) -> rule and reason.
+quarantine:
+  fixture-20261102T000000Z-2:
+    "901": [R01, CORRUPT_RECORD]
+    "902": [R02, MISSING_REQUIRED_FIELD]
+    "903": [R03, INVALID_UUID]
+    "904": [R04, INVALID_TIMESTAMP]
+    "905": [R05, INVALID_INTERVAL]
+    "906": [R06, UNKNOWN_STATUS]
+    "907": [R07, INVALID_VERSION]
+    "908": [R08, INCONSISTENT_CANCELLATION]
+    "909": [R09, INCONSISTENT_OUTCOME]
+    "910": [R10, UNRESOLVABLE_CLINIC]
+  fixture-20261103T000000Z-3:
+    "106": [R11, STALE_VERSION]
+
+# Final status of every fact (id suffix -> status_code); a106 stays cancelled despite the stale v1.
+final_status:
+  "101": attended
+  "102": no_show
+  "103": attended
+  "104": cancelled
+  "105": attended
+  "106": cancelled
+  "107": attended
+  "108": no_show
+  "109": no_show
+  "110": attended
+  "111": booked
+  "112": booked
+  "201": attended
+  "202": rescheduled
+  "203": rescheduled
+  "204": booked
+  "205": no_show
+  "206": cancelled
+  "207": booked
+  "208": attended
+  "301": booked
+  "302": cancelled
+  "303": booked
+  "304": cancelled
+
+# Reschedule chain of Control Sur: id -> [rescheduled_from, rescheduled_to].
+reschedules:
+  "202": [null, "203"]
+  "203": ["202", "204"]
+  "204": ["203", null]
+
+# SCD2 of dim_professional (D04.6, D04.7).
+scd2:
+  professional_id: 9b000000-0000-4000-8000-000000000011
+  versions:
+    - {valid_from_utc: "0001-01-01 00:00:00", valid_to_utc: "2026-10-15 12:00:00", specialty: Medicina general, is_current: false}
+    - {valid_from_utc: "2026-10-15 12:00:00", valid_to_utc: "9999-12-31 00:00:00", specialty: Pediatría, is_current: true}
+  # Appointment id suffix -> specialty of the version effective at its creation.
+  associations:
+    "101": Medicina general
+    "102": Medicina general
+    "105": Medicina general
+    "106": Medicina general
+    "107": Pediatría
+    "108": Pediatría
+    "111": Pediatría
+  single_version_professionals: 5

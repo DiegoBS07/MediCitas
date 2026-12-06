@@ -1,0 +1,70 @@
+============================= test session starts ==============================
+platform linux -- Python 3.11.16, pytest-9.2.0, pluggy-1.6.0
+rootdir: /opt/medicitas/analytics-plane
+configfile: pytest.ini
+testpaths: tests
+plugins: anyio-4.15.1
+collected 496 items
+
+tests/acceptance/test_ca1_persistence.py ..                              [  0%]
+tests/acceptance/test_ca2_operational_changes.py ..                      [  0%]
+tests/acceptance/test_ca3_idempotency.py .                               [  1%]
+tests/acceptance/test_ca5_quarantine.py ....                             [  1%]
+tests/acceptance/test_ca6_indicators.py ................................ [  8%]
+......                                                                   [  9%]
+tests/acceptance/test_scd2_control_set.py ..                             [  9%]
+tests/integration/test_build_warehouse.py ....                           [ 10%]
+tests/integration/test_extraction_cut.py ...                             [ 11%]
+tests/integration/test_extraction_recovery.py .....                      [ 12%]
+tests/integration/test_oltp_extraction_contract.py ..................... [ 16%]
+...........                                                              [ 18%]
+tests/integration/test_pipeline_dag.py ......                            [ 19%]
+tests/integration/test_publication.py ....                               [ 20%]
+tests/integration/test_raw_privacy.py .                                  [ 20%]
+tests/integration/test_stage_batch.py ...                                [ 21%]
+tests/integration/test_superset_security.py ........                     [ 23%]
+tests/unit/test_appointment_staging.py ...........                       [ 25%]
+tests/unit/test_batch_id.py ..........                                   [ 27%]
+tests/unit/test_batch_manifest.py .........                              [ 29%]
+tests/unit/test_build_warehouse_use_cases.py .........                   [ 31%]
+tests/unit/test_config.py ...........                                    [ 33%]
+tests/unit/test_control_set.py ....                                      [ 34%]
+tests/unit/test_dimension_staging.py ........                            [ 35%]
+tests/unit/test_dimensions.py .................                          [ 39%]
+tests/unit/test_fact_planner.py ..............                           [ 41%]
+tests/unit/test_fault_injector.py ...........                            [ 44%]
+tests/unit/test_indicators_and_dashboards.py ....................        [ 48%]
+tests/unit/test_no_pandas.py ........................................... [ 56%]
+..............................................................           [ 69%]
+tests/unit/test_orchestration.py ......................                  [ 73%]
+tests/unit/test_package_layout.py ........                               [ 75%]
+tests/unit/test_performance_generator.py .....                           [ 76%]
+tests/unit/test_professional_scd2.py ...........                         [ 78%]
+tests/unit/test_publication_checks.py ......                             [ 79%]
+tests/unit/test_publication_gc.py ....                                   [ 80%]
+tests/unit/test_publication_protocol.py ..........                       [ 82%]
+tests/unit/test_quality_rules.py ....................................... [ 90%]
+.                                                                        [ 90%]
+tests/unit/test_raw_zone.py ......                                       [ 91%]
+tests/unit/test_reconciliation.py ....                                   [ 92%]
+tests/unit/test_record_serializer.py ......                              [ 93%]
+tests/unit/test_stage_batch_use_case.py .....                            [ 94%]
+tests/unit/test_staging_schemas.py ............                          [ 97%]
+tests/unit/test_superset_cache.py ....                                   [ 98%]
+tests/unit/test_traceability.py ..                                       [ 98%]
+tests/unit/test_warehouse_model.py .......                               [100%]
+
+-------------- generated xml file: /evidence/junit/pytest-all.xml --------------
+======================= 496 passed in 2702.14s (0:45:02) =======================
+--- Logging error ---
+Traceback (most recent call last):
+  File "/usr/python/lib/python3.11/logging/__init__.py", line 1113, in emit
+    stream.write(msg + self.terminator)
+ValueError: I/O operation on closed file.
+Call stack:
+  File "/home/airflow/.local/lib/python3.11/site-packages/py4j/clientserver.py", line 646, in __del__
+    self.close()
+  File "/home/airflow/.local/lib/python3.11/site-packages/py4j/clientserver.py", line 543, in close
+    logger.info("Closing down clientserver connection")
+Message: 'Closing down clientserver connection'
+Arguments: ()

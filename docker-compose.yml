@@ -878,6 +878,11 @@ services:
       SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME}
       SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
       SUPERSET_CLINIC_USER_PASSWORD: ${SUPERSET_CLINIC_USER_PASSWORD}
+      # Tests only (Etapa 10, CA2): operations through the API gateway with a seeded demo
+      # receptionist's token (password grant of medicitas-cli; tokens keep the public issuer).
+      GATEWAY_URL: http://api-gateway:8000
+      KEYCLOAK_URL: http://keycloak:8080
+      MEDICITAS_DEMO_USER_PASSWORD: ${MEDICITAS_DEMO_USER_PASSWORD}
     volumes:
       - lakehouse:/opt/medicitas/lake
       - ./analytics-plane:/opt/medicitas/analytics-plane:ro

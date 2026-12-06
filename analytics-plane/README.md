@@ -857,3 +857,66 @@ Permisos exactos de `clinic_viewer`: `can_read on Dashboard`, `can_read on Chart
 
 - **Etapa 10:** los valores esperados del conjunto de control pueden compararse con `run_indicator` (por clínica, periodo y desglose) y con `POST /api/v1/chart/data` usando las métricas del dataset. Superset solo lee `main`, así que el conjunto de control (espacio `test`) se verifica con `run_indicator --env test`. Las pruebas de CA7 ya existen en `test_superset_security.py`.
 - **Etapa 12:** documentar las cuentas de clínica (`admin.<slug>` / `SUPERSET_CLINIC_USER_PASSWORD`), el procedimiento de `build_bundle.py` para cambiar dashboards y la evidencia de `docs/analytics/evidence/`.
+
+## Etapa 10 — Conjuntos de datos y pruebas CA1–CA8 + SCD2
+
+El conjunto de control (3 clínicas, 3 lotes) está escrito a mano y sus valores esperados se derivaron fila por fila sin usar el ETL. Las pruebas de aceptación recorren la pila como un operador: corridas del DAG por la API REST de Airflow, consultas por el Thrift Server y operaciones por el API gateway. La matriz requisito–prueba–evidencia (`docs/analytics/testing.md`) se genera desde los reportes JUnit.
+
+### Código (pasos 10.1–10.5)
+
+| Parte | Archivo | Responsabilidad |
+|---|---|---|
+| Control (10.1) | `tests/fixtures/control/source/<batch_id>/<fuente>.jsonl` | Registros escritos a mano, legibles y revisables línea por línea: 3 clínicas (`America/Costa_Rica` ×2, `America/Panama`), 2 especialidades, 2 profesionales y 2 servicios por clínica, 24 citas de septiembre a diciembre de 2026 (noviembre vacío), todos los estados (incluye `held` y `released`), una cadena de reprogramación, un duplicado exacto, una versión atrasada, un inválido por regla R01–R10, un cambio de especialidad con citas antes y después, y una clínica sin desenlaces (denominador nulo) |
+| | `tests/fixtures/control/build_control_batches.py`, `tests/fixtures/control/batches/` | Empaqueta los registros sin cambiarlos en lotes crudos (`part-00000.jsonl.gz` con `mtime=0`, así los SHA-256 son reproducibles) con su manifiesto C3; `--check` falla si `batches/` no coincide con `source/` |
+| Esperado (10.2) | `tests/expected/control-walkthrough.md`, `tests/expected/indicators.yaml` | Derivación manual de cada valor: destino de cada registro por lote, estado final de cada hecho, cuarentena por motivo, a–d por clínica, mes y desglose, periodo vacío, versiones SCD2 y asociaciones. **Revisión cruzada pendiente** |
+| Rendimiento (10.3) | `medicitas_analytics/generators/performance.py` | Generador PySpark con semilla: `--seed`, `--appointments` (500 000), `--clinics`, `--months`, `--batches`, `--start`. Cada valor es función pura de la semilla y del número de fila (`xxhash64`/`md5` en Spark SQL), sin pandas ni bucles por fila. Escribe lotes `perf-<UTC>-<n>` con manifiesto C3 en `lake/perf/generated/<instante>/`, listos para `{"mode": "fixture", "env": "perf", "fixture_path": …}` |
+| Aceptación (10.4) | `tests/acceptance/` | `conftest.py` carga el control con 3 corridas del DAG (una por lote, en orden) y lo vuelve a cargar si otra prueba vació el espacio `test`; `control_reads.py` (lecturas por el Thrift Server); `gateway_support.py` (tokens de Keycloak, API gateway y la cita pasada, portado de `tests/acceptance/support/` de la Etapa 1); pruebas CA1, CA2, CA3, CA5, CA6 y SCD2 |
+| Matriz (10.5) | `tests/conftest.py`, `medicitas_analytics/tools/traceability.py` | El hook guarda en el JUnit de cada prueba sus marcadores C13 y su docstring (`junit_family = xunit1`); la herramienta (solo biblioteca estándar, corre en el host) genera `docs/analytics/testing.md` y falla si una prueba de aceptación no declara E2/CA/SCD2, si un requisito no tiene prueba aprobada o si una prueba falló |
+
+```
+python tests/fixtures/control/build_control_batches.py [--check]
+python -m medicitas_analytics.generators.performance --seed 20261206 --appointments 500000 --clinics 10 --months 12 --batches 4
+docker compose run --rm -v ./docs/analytics/evidence:/evidence analytics-tests pytest --junitxml=/evidence/junit/pytest-all.xml
+python analytics-plane/etl/src/medicitas_analytics/tools/traceability.py --junit docs/analytics/evidence/junit/pytest-all.xml \
+  --vitest docs/analytics/evidence/junit/vitest-unit.xml docs/analytics/evidence/junit/vitest-integration.xml --output docs/analytics/testing.md
+```
+
+### Pruebas de aceptación (paso 10.4)
+
+| Archivo | Marcadores | Qué prueba |
+|---|---|---|
+| `test_ca1_persistence.py` | `ca("CA1")`, `e2("E2-7")`, `e2("E2-11")`, `e2("E2-10")` | Desde una sesión nueva del Thrift Server: fact, dimensiones y vistas por nombre en el catálogo, compuerta `OPEN` y `v_load_status` con la última publicación `COMPLETED` del control. En Superset: los dos dashboards y una regla RLS *Regular* por rol de clínica sobre los tres datasets. Se corre antes y después de `docker compose restart hive-metastore spark-thrift-server superset` |
+| `test_ca2_operational_changes.py` | `ca("CA2")`, `e2("E2-1")`, `e2("E2-8")`, `e2("E2-6")` | Espacio `test` cargado del OLTP con una corrida `initial`. Por el gateway, como la recepcionista de la semilla: reservar y cancelar, reservar y reprogramar, y registrar el desenlace de una cita ya iniciada (insertada en el pasado con el rol de la aplicación, como el "reloj" de la Etapa 1). Tras una corrida `incremental`: hechos cancelado y atendido con sus fechas, y la reprogramación enlazada en ambas direcciones |
+| `test_ca3_idempotency.py` | `ca("CA3")`, `e2("E2-5")`, `e2("E2-8")`, `e2("E2-4")` | El lote 2 (con su duplicado exacto, sus inválidos y sus actualizaciones) se entrega otra vez con id nuevo por el DAG: checksums de los hechos y de los 36 resultados de indicadores idénticos; la corrida no inserta ni actualiza nada |
+| `test_ca5_quarantine.py` | `ca("CA5")`, `e2("E2-5")`, `e2("E2-4")` | Cada inválido en `quarantine_records` con su regla y motivo (R01–R10 y R11), `a106` sigue cancelada con versión 2, estado final de los 24 hechos, cadena de reprogramación y conciliación de `run_metrics` de cada corrida igual a lo derivado a mano |
+| `test_ca6_indicators.py` | `ca("CA6")`, `e2("E2-9")` | Los cuatro indicadores de `sql/indicators` vía `run_indicator` sobre el warehouse `test` = `indicators.yaml` para las 3 clínicas y los 3 desgloses (a por mes y estado; b, c y d con numerador y denominador), periodo vacío sin filas y `tasa_ausentismo` nula por la línea de comandos |
+| `test_scd2_control_set.py` | `scd2`, `e2("E2-7")` | Dos versiones de la Dra. Ana Control con sus vigencias, sin tercera versión por la repetición del cambio, una versión para los otros cinco, y cada cita con la especialidad de la versión vigente al crearse |
+
+CA4 agrupa, por su marcador, las pruebas de las Etapas 4, 7 y 8 (corte con transacción concurrente, extracción interrumpida, publicación interrumpida, fallas del DAG). CA7 son las pruebas de la Etapa 9 con las tres cuentas de clínica. La parte de Superset de CA6 la cubren `test_dashboard_metrics_equal_the_versioned_indicator_queries` y la prueba lenta de actualización tras un lote, porque Superset solo lee `main`. CA8 es la suite Vitest de la Etapa 1 (sus reportes JUnit entran en la matriz) más el experimento de la Etapa 11.
+
+### Detalles de implementación (sin cambio de arquitectura)
+
+- **Corrección de la Etapa 8.** La tarea `validate_fixture_batches` del DAG pasaba `--mode fixture`, pero `validate_raw` solo aceptaba `initial|incremental`, así que una corrida `mode=fixture` habría fallado con salida 2 (la prueba de la Etapa 8 validaba con `--batch-id`). Ahora `--mode` acepta todos los modos y se puede repetir; el DAG pasa `--mode fixture --mode perf`.
+- **Lotes del generador.** `register_fixtures` acepta ids `perf-<UTC>-<n>` solo en el espacio `perf`. Es una de las dos opciones que dejó anotadas la Etapa 8, y el espacio `test` las rechaza. El modo del manifiesto debe coincidir con el del id.
+- **`measure_file`.** El conteo de líneas y el SHA-256 de un archivo crudo se extrajeron de `RawBatchInspector` a una función, que comparten la validación y el generador.
+- **Soporte de pruebas compartido.** El cliente REST de Airflow pasó a `tests/integration/airflow_support.py` y el vaciado del espacio `test` a `tests/integration/space_support.py`, para que los usen las pruebas de integración y las de aceptación.
+- **`docker-compose.yml`:** `analytics-tests` recibe `GATEWAY_URL`, `KEYCLOAK_URL` y `MEDICITAS_DEMO_USER_PASSWORD`, solo para CA2. Keycloak escribe su emisor público en los tokens (`KC_HOSTNAME`), así que un token pedido por el nombre interno es aceptado por el gateway.
+
+### Verificación (criterios de aceptación de la Etapa 10, 2026-12-06)
+
+| Criterio | Resultado |
+|---|---|
+| Valores esperados derivados a mano | ✅ `control-walkthrough.md` → `indicators.yaml`. Antes de ejecutar el ETL se recalcularon con un script independiente de Python puro (último registro válido por versión, sin código del ETL): 24 hechos, 0 diferencias. Después, el warehouse coincidió en todo: 44 pruebas de CA5, CA6 y SCD2 en la primera corrida |
+| Revisión cruzada del esperado por un integrante distinto del autor | ⏳ **Pendiente:** I1 o I2 revisan `control-walkthrough.md` e `indicators.yaml` y su nombre se registra en el Message de la Etapa 10 |
+| Todas las pruebas pasan | ✅ `docker compose run --rm -v ./docs/analytics/evidence:/evidence analytics-tests pytest --junitxml=/evidence/junit/pytest-all.xml` → **496 passed** en 45 min (unitarias, integración y aceptación, incluidas las lentas). Vitest de la Etapa 1: unitarias 93/93 e integración 98/98 (`node:24`, red de host, shim de `docker compose`), con reportes JUnit. Al terminar, todos los servicios siguen `healthy` |
+| Desde una pila limpia | ⏳ La pila en uso se levantó desde volúmenes vacíos al inicio de la Etapa 6 y la Etapa 10 solo reconstruyó las imágenes de Airflow y `analytics-tests`. Repetir la batería tras `docker compose down -v` + `up --build -d` necesita la confirmación de los desarrolladores, porque borra todos los volúmenes |
+| CA1: reinicio de HMS, Thrift Server y Superset | ✅ `docker compose restart hive-metastore spark-thrift-server superset` → `healthy`; `test_ca1_persistence.py` 2/2 desde sesiones nuevas (`evidence/junit/pytest-ca1-after-restart.xml`, `evidence/test-output/ca1-after-restart.txt`) |
+| La matriz se genera sin advertencias y cubre CA1–CA8, SCD2 y E2-1 a E2-12 | ✅ `traceability.py` → 689 casos (498 pytest, 191 Vitest), **0 problemas**; cada requisito con al menos una prueba aprobada (`docs/analytics/testing.md`) |
+| Generador de rendimiento | ✅ Pruebas unitarias (diseño de lotes y manifiesto, reproducible por semilla, ningún registro rechazado por R01–R10, enlaces de reprogramación y cambios SCD2, `test` rechaza ids `perf`). Prueba de humo de la línea de comandos: 20 000 citas → 23 296 registros en 3 lotes, escritos en `/tmp` del contenedor sin tocar el espacio `perf` |
+
+Evidencia en `docs/analytics/evidence/`: `junit/pytest-all.xml`, `junit/pytest-ca1-after-restart.xml`, `junit/vitest-{unit,integration}.xml` y `test-output/{pytest-all,vitest-etapa1,ca1-after-restart}.txt` (salida de consola; `.txt` porque el `.gitignore` raíz excluye `*.log`).
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 11:** generar el conjunto con `python -m medicitas_analytics.generators.performance --seed <s> --appointments <n>` (dentro de `analytics-tests`) y cargarlo con el DAG en `{"mode": "fixture", "env": "perf", "fixture_path": "<carpeta que imprime>"}`. El espacio `perf` está vacío: la prueba de humo escribió en `/tmp`. La reproducción del experimento completa CA8, y la matriz se regenera agregando su evidencia.
+- **Etapa 12:** `testing.md` ya existe y se regenera con el comando de su sección 4. `operations.md` debe documentar los comandos de esta etapa (control, generador, pytest con JUnit, Vitest y matriz) y el procedimiento de CA1 con reinicios.

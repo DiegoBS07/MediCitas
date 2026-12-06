@@ -1,0 +1,8 @@
+# CA1: docker compose restart hive-metastore spark-thrift-server superset (2026-12-06), luego:
+# docker compose run --rm analytics-tests pytest tests/acceptance/test_ca1_persistence.py -v
+hive-metastore Up 15 seconds (healthy)
+spark-thrift-server Up 12 seconds (healthy)
+superset Up 12 seconds (healthy)
+tests/acceptance/test_ca1_persistence.py::test_the_published_warehouse_is_found_by_name_from_a_new_session PASSED
+tests/acceptance/test_ca1_persistence.py::test_superset_keeps_dashboards_roles_and_rls_rules PASSED
+2 passed in 7.68s

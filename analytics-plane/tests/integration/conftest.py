@@ -12,13 +12,12 @@ its control schema and its raw zone before each test, and refuses to touch any o
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 
 import psycopg
 import pytest
-from psycopg import sql
+from space_support import connect, empty_test_space
 
 from medicitas_analytics.application.extract_batch import ExtractBatch
 from medicitas_analytics.application.validate_raw_batch import ValidateRawBatch
@@ -28,12 +27,6 @@ from medicitas_analytics.infrastructure.raw import RawBatchInspector
 from medicitas_analytics.jobs.common import LAKE_UMASK
 from medicitas_analytics.jobs.extract import build_extract_batch
 from medicitas_analytics.jobs.validate_raw import build_validate_raw_batch
-
-APPLICATION_NAME = "medicitas-analytics-tests"
-
-# Child tables first (foreign keys of contract C5).
-CONTROL_TABLES = ("extraction_checkpoint", "warehouse_apply", "publication_partition", "run_metrics",
-                  "publication", "raw_batch", "pipeline_lease")
 
 # Small cursor pages and parts, so every test also crosses page and part boundaries.
 TEST_ITERSIZE = 100
@@ -45,11 +38,6 @@ def _required(name: str) -> str:
     if not value:
         raise RuntimeError(f"Environment variable {name} must be set for the integration tests")
     return value
-
-
-def connect(settings: PostgresConnection) -> psycopg.Connection:
-    return psycopg.connect(**settings.connect_kwargs(autocommit=True, connect_timeout=10,
-                                                     application_name=APPLICATION_NAME))
 
 
 def _open(settings: PostgresConnection) -> Iterator[psycopg.Connection]:
@@ -126,19 +114,7 @@ def test_config() -> AnalyticsConfig:
 @pytest.fixture
 def clean_test_space(test_config: AnalyticsConfig) -> AnalyticsConfig:
     """Empties the ``test`` control schema and raw zone. Never touches ``main`` or ``perf``."""
-    assert test_config.space is ExecutionSpace.TEST and test_config.control_schema == "control_test"
-    with connect(test_config.control) as connection, connection.transaction():
-        for table in CONTROL_TABLES:
-            connection.execute(sql.SQL("DELETE FROM {}").format(sql.Identifier(test_config.control_schema, table)))
-
-    raw_root = test_config.lake.raw_root
-    assert raw_root.parts[-2:] == ("test", "raw")
-    for entry in raw_root.iterdir():
-        if entry == test_config.lake.incoming_root:
-            for leftover in entry.iterdir():
-                shutil.rmtree(leftover)
-        else:
-            shutil.rmtree(entry)
+    empty_test_space(test_config)
     return test_config
 
 

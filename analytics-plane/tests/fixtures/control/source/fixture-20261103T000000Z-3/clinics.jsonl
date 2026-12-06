@@ -1,0 +1,3 @@
+{"tenant_id": "90000000-0000-4000-8000-000000000001", "slug": "control-norte", "name": "Clínica Control Norte", "timezone": "America/Costa_Rica", "version": 1, "replicated_at": "2026-09-01T12:00:00+00:00"}
+{"tenant_id": "90000000-0000-4000-8000-000000000002", "slug": "control-sur", "name": "Clínica Control Sur", "timezone": "America/Costa_Rica", "version": 1, "replicated_at": "2026-09-01T12:00:00+00:00"}
+{"tenant_id": "90000000-0000-4000-8000-000000000003", "slug": "control-istmo", "name": "Clínica Control Istmo", "timezone": "America/Panama", "version": 1, "replicated_at": "2026-09-01T12:00:00+00:00"}

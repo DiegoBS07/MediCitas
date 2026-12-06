@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="93" failures="0" errors="0" time="0.34185609">
+    <testsuite name="shared-plane/identity/tests/permissions.test.ts" timestamp="2026-12-06T17:20:19.507Z" hostname="docker-desktop" tests="15" failures="0" errors="0" skipped="0" time="0.011465444">
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; platform admin only onboards and reads tenants (no clinical data)" time="0.002537265">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; tenants:onboard → platform=true admin=false reception=false professional=false" time="0.000884757">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; users:manage → platform=false admin=true reception=false professional=false" time="0.000745048">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; catalog:manage → platform=false admin=true reception=false professional=false" time="0.000872057">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; schedule:manage → platform=false admin=true reception=false professional=false" time="0.000239715">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; schedule:manage-own → platform=false admin=false reception=false professional=true" time="0.000194513">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; availability:read → platform=false admin=true reception=true professional=true" time="0.000633041">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; appointments:book → platform=false admin=true reception=true professional=false" time="0.000393525">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; appointments:outcome → platform=false admin=true reception=true professional=true" time="0.000528834">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; patients:write → platform=false admin=true reception=true professional=false" time="0.000345923">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; patients:read → platform=false admin=true reception=true professional=true" time="0.000295719">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; clinical-notes:own → platform=false admin=false reception=false professional=true" time="0.000402626">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; patient-history:read → platform=false admin=true reception=true professional=true" time="0.000341922">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; audit:read → platform=false admin=true reception=false professional=false" time="0.000263217">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/permissions.test.ts" name="permission matrix &gt; every permission is granted to at least one role and every grant is a known permission" time="0.000474431">
+        </testcase>
+    </testsuite>
+    <testsuite name="shared-plane/identity/tests/tenant-context.test.ts" timestamp="2026-12-06T17:20:19.528Z" hostname="docker-desktop" tests="12" failures="0" errors="0" skipped="0" time="0.013688089">
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; builds a frozen tenant context for a clinical role, ignoring non-MediCitas roles" time="0.003515129">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; builds a platform context without tenant for platform_admin" time="0.001427393">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; rejects a clinical role without tenant_id" time="0.00077535">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; rejects a malformed tenant_id" time="0.000449329">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; rejects a platform admin that carries a tenant" time="0.000407726">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; rejects tokens with two MediCitas roles" time="0.000355223">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; rejects tokens without any MediCitas role" time="0.000383825">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; rejects non-access tokens (ID/refresh tokens)" time="0.000580037">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; rejects a non-UUID subject" time="0.000563236">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="buildTenantContext &gt; rejects a token without expiry" time="0.000424827">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="authorization helpers &gt; requirePermission throws 403 FORBIDDEN when the role lacks the permission" time="0.001598704">
+        </testcase>
+        <testcase classname="shared-plane/identity/tests/tenant-context.test.ts" name="authorization helpers &gt; requireTenant rejects the platform administrator on application-plane operations" time="0.00045243">
+        </testcase>
+    </testsuite>
+    <testsuite name="shared-plane/kernel/tests/errors.test.ts" timestamp="2026-12-06T17:20:19.544Z" hostname="docker-desktop" tests="13" failures="0" errors="0" skipped="0" time="0.012686686">
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="error model → HTTP status &gt; ValidationError: bad → 400 VALIDATION_FAILED" time="0.002497055">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="error model → HTTP status &gt; AuthenticationError: none → 401 AUTHENTICATION_REQUIRED" time="0.000356722">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="error model → HTTP status &gt; AuthorizationError: The caller is not allowed to perform this operation. → 403 FORBIDDEN" time="0.000293518">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="error model → HTTP status &gt; NotFoundError: appointment not found. → 404 RESOURCE_NOT_FOUND" time="0.000178411">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="error model → HTTP status &gt; ConflictError: taken → 409 SLOT_TAKEN" time="0.000312619">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="error model → HTTP status &gt; ConcurrencyConflictError: The operation conflicted with a concurrent one; retry it. → 409 CONCURRENCY_CONFLICT" time="0.000222514">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="error model → HTTP status &gt; BusinessRuleError: no → 422 OUTSIDE_WORKING_HOURS" time="0.000226214">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="error model → HTTP status &gt; DependencyUnavailableError: Dependency temporarily unavailable: redis. → 503 DEPENDENCY_UNAVAILABLE" time="0.000267616">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="error model → HTTP status &gt; marks dependency and concurrency errors as retryable" time="0.000626039">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="PostgreSQL error classification &gt; extracts SQLSTATE and constraint names" time="0.001502993">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="PostgreSQL error classification &gt; retries serialization failures, deadlocks and lock timeouts — never business violations" time="0.000680643">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="PostgreSQL error classification &gt; recognises connection failures" time="0.000433027">
+        </testcase>
+        <testcase classname="shared-plane/kernel/tests/errors.test.ts" name="isUuid &gt; accepts canonical lowercase UUIDs (including the deterministic seed ids) and rejects the rest" time="0.002074928">
+        </testcase>
+    </testsuite>
+    <testsuite name="shared-plane/messaging/tests/envelope.test.ts" timestamp="2026-12-06T17:20:19.563Z" hostname="docker-desktop" tests="4" failures="0" errors="0" skipped="0" time="0.020346321">
+        <testcase classname="shared-plane/messaging/tests/envelope.test.ts" name="envelope &gt; creates a valid versioned envelope with generated id, timestamp and default causation" time="0.008418346">
+        </testcase>
+        <testcase classname="shared-plane/messaging/tests/envelope.test.ts" name="envelope &gt; rejects unknown fields, unknown producers, bad UUIDs and missing actor" time="0.002244045">
+        </testcase>
+        <testcase classname="shared-plane/messaging/tests/envelope.test.ts" name="envelope &gt; builds replies that keep correlation, saga and step and point causation/commandId to the command" time="0.003118603">
+        </testcase>
+        <testcase classname="shared-plane/messaging/tests/envelope.test.ts" name="envelope &gt; rejects replies with an invalid outcome" time="0.003167805">
+        </testcase>
+    </testsuite>
+    <testsuite name="shared-plane/messaging/tests/topology.test.ts" timestamp="2026-12-06T17:20:19.570Z" hostname="docker-desktop" tests="5" failures="0" errors="0" skipped="0" time="0.018601408">
+        <testcase classname="shared-plane/messaging/tests/topology.test.ts" name="RabbitMQ topology &gt; declares the four functional exchanges, the dead-letter exchange and one retry exchange per service" time="0.002220144">
+        </testcase>
+        <testcase classname="shared-plane/messaging/tests/topology.test.ts" name="RabbitMQ topology &gt; expands every consumer queue into main quorum queue + retry tiers + DLQ" time="0.010870706">
+        </testcase>
+        <testcase classname="shared-plane/messaging/tests/topology.test.ts" name="RabbitMQ topology &gt; only binds queues to declared exchanges and names queues with the owning service prefix" time="0.001104472">
+        </testcase>
+        <testcase classname="shared-plane/messaging/tests/topology.test.ts" name="RabbitMQ topology &gt; grants least privilege: no configure, write only own exchanges, read only own queues" time="0.001081771">
+        </testcase>
+        <testcase classname="shared-plane/messaging/tests/topology.test.ts" name="RabbitMQ topology &gt; maps every broker user back to exactly one service" time="0.000837954">
+        </testcase>
+    </testsuite>
+    <testsuite name="shared-plane/observability/tests/logger.test.ts" timestamp="2026-12-06T17:20:19.578Z" hostname="docker-desktop" tests="3" failures="0" errors="0" skipped="0" time="0.123748165">
+        <testcase classname="shared-plane/observability/tests/logger.test.ts" name="logger &gt; redacts credentials, tokens and personal data" time="0.014515799">
+        </testcase>
+        <testcase classname="shared-plane/observability/tests/logger.test.ts" name="logger &gt; adds correlation fields of the current context to every line" time="0.005100216">
+        </testcase>
+        <testcase classname="shared-plane/observability/tests/logger.test.ts" name="health checks &gt; reports degraded when one dependency fails or times out" time="0.101702199">
+        </testcase>
+    </testsuite>
+    <testsuite name="shared-plane/runtime/tests/runtime.test.ts" timestamp="2026-12-06T17:20:19.583Z" hostname="docker-desktop" tests="7" failures="0" errors="0" skipped="0" time="0.012397805">
+        <testcase classname="shared-plane/runtime/tests/runtime.test.ts" name="problem+json mapping &gt; maps application errors to their status and stable code" time="0.003645837">
+        </testcase>
+        <testcase classname="shared-plane/runtime/tests/runtime.test.ts" name="problem+json mapping &gt; never leaks internals of unexpected errors" time="0.000483131">
+        </testcase>
+        <testcase classname="shared-plane/runtime/tests/runtime.test.ts" name="problem+json mapping &gt; maps body-parser failures to 413/400" time="0.000252516">
+        </testcase>
+        <testcase classname="shared-plane/runtime/tests/runtime.test.ts" name="input validation &gt; rejects unknown properties such as an injected tenantId" time="0.002645972">
+        </testcase>
+        <testcase classname="shared-plane/runtime/tests/runtime.test.ts" name="idempotency hashing &gt; hashes semantically equal bodies identically regardless of key order" time="0.001260782">
+        </testcase>
+        <testcase classname="shared-plane/runtime/tests/runtime.test.ts" name="keyset pagination &gt; round-trips cursors and rejects tampered ones" time="0.001565902">
+        </testcase>
+        <testcase classname="shared-plane/runtime/tests/runtime.test.ts" name="keyset pagination &gt; uses the extra row only to signal the next page" time="0.000702045">
+        </testcase>
+    </testsuite>
+    <testsuite name="application-plane/api-gateway/tests/unit/route-table.test.ts" timestamp="2026-12-06T17:20:19.595Z" hostname="docker-desktop" tests="4" failures="0" errors="0" skipped="0" time="0.014433037">
+        <testcase classname="application-plane/api-gateway/tests/unit/route-table.test.ts" name="gateway routing table &gt; routes professional sub-resources to the scheduler and the rest to catalog" time="0.006973053">
+        </testcase>
+        <testcase classname="application-plane/api-gateway/tests/unit/route-table.test.ts" name="gateway routing table &gt; routes patient history to the scheduler and patients to user-management" time="0.000683045">
+        </testcase>
+        <testcase classname="application-plane/api-gateway/tests/unit/route-table.test.ts" name="gateway routing table &gt; distinguishes unknown routes (404) from known paths with another method (405)" time="0.001190777">
+        </testcase>
+        <testcase classname="application-plane/api-gateway/tests/unit/route-table.test.ts" name="gateway routing table &gt; has exactly one definition per method and template" time="0.001408691">
+        </testcase>
+    </testsuite>
+    <testsuite name="application-plane/appointment-orchestrator/tests/unit/booking-saga.test.ts" timestamp="2026-12-06T17:20:19.602Z" hostname="docker-desktop" tests="5" failures="0" errors="0" skipped="0" time="0.006735217">
+        <testcase classname="application-plane/appointment-orchestrator/tests/unit/booking-saga.test.ts" name="booking saga aggregation &gt; waits for every participant, then confirms when Catalog and the scheduler replica agree" time="0.002269941">
+        </testcase>
+        <testcase classname="application-plane/appointment-orchestrator/tests/unit/booking-saga.test.ts" name="booking saga aggregation &gt; compensates a stale replica (duration or version mismatch)" time="0.000364423">
+        </testcase>
+        <testcase classname="application-plane/appointment-orchestrator/tests/unit/booking-saga.test.ts" name="booking saga aggregation &gt; releases the slot only if it was held or its outcome is unknown" time="0.000413925">
+        </testcase>
+        <testcase classname="application-plane/appointment-orchestrator/tests/unit/booking-saga.test.ts" name="booking saga aggregation &gt; completes on confirmation and treats an expired hold as an interrupted booking" time="0.000458428">
+        </testcase>
+        <testcase classname="application-plane/appointment-orchestrator/tests/unit/booking-saga.test.ts" name="booking saga aggregation &gt; reports the most specific failure and maps it to HTTP" time="0.001602299">
+        </testcase>
+    </testsuite>
+    <testsuite name="application-plane/catalog-service-management/tests/unit/catalog-domain.test.ts" timestamp="2026-12-06T17:20:19.610Z" hostname="docker-desktop" tests="3" failures="0" errors="0" skipped="0" time="0.008865976">
+        <testcase classname="application-plane/catalog-service-management/tests/unit/catalog-domain.test.ts" name="catalog rules &gt; accepts durations that are multiples of 5 between 5 and 480 (I4)" time="0.004388185">
+        </testcase>
+        <testcase classname="application-plane/catalog-service-management/tests/unit/catalog-domain.test.ts" name="catalog rules &gt; allows only same-specialty active services to be associated (RF4)" time="0.001216579">
+        </testcase>
+        <testcase classname="application-plane/catalog-service-management/tests/unit/catalog-domain.test.ts" name="catalog rules &gt; validates a booking and returns the authoritative duration and versions (RF9)" time="0.00093436">
+        </testcase>
+    </testsuite>
+    <testsuite name="application-plane/scheduler-management/tests/unit/scheduler-domain.test.ts" timestamp="2026-12-06T17:20:19.616Z" hostname="docker-desktop" tests="5" failures="0" errors="0" skipped="0" time="0.01725832">
+        <testcase classname="application-plane/scheduler-management/tests/unit/scheduler-domain.test.ts" name="weekly schedule rules (RF5) &gt; sorts blocks and accepts several non-overlapping blocks per day (split shift)" time="0.005501757">
+        </testcase>
+        <testcase classname="application-plane/scheduler-management/tests/unit/scheduler-domain.test.ts" name="weekly schedule rules (RF5) &gt; rejects overlaps, inverted blocks, off-grid times and invalid weekdays" time="0.004120568">
+        </testcase>
+        <testcase classname="application-plane/scheduler-management/tests/unit/scheduler-domain.test.ts" name="appointment state machine (RF13) &gt; allows transitions only from booked and hides internal states" time="0.003152805">
+        </testcase>
+        <testcase classname="application-plane/scheduler-management/tests/unit/scheduler-domain.test.ts" name="availability helpers (RF7/RF8) &gt; builds versioned, tenant-scoped cache keys" time="0.000394926">
+        </testcase>
+        <testcase classname="application-plane/scheduler-management/tests/unit/scheduler-domain.test.ts" name="availability helpers (RF7/RF8) &gt; filters past slots after the cache and enumerates date ranges" time="0.000990065">
+        </testcase>
+    </testsuite>
+    <testsuite name="application-plane/user-management/tests/unit/user-domain.test.ts" timestamp="2026-12-06T17:20:19.624Z" hostname="docker-desktop" tests="5" failures="0" errors="0" skipped="0" time="0.011359807">
+        <testcase classname="application-plane/user-management/tests/unit/user-domain.test.ts" name="user lifecycle (RF2) &gt; activates once, links the subject and is idempotent" time="0.004609185">
+        </testcase>
+        <testcase classname="application-plane/user-management/tests/unit/user-domain.test.ts" name="user lifecycle (RF2) &gt; cancels only reservations" time="0.000581736">
+        </testcase>
+        <testcase classname="application-plane/user-management/tests/unit/user-domain.test.ts" name="user lifecycle (RF2) &gt; changes roles of active users only and forbids self-deactivation" time="0.001249477">
+        </testcase>
+        <testcase classname="application-plane/user-management/tests/unit/user-domain.test.ts" name="patient patch (RF14) &gt; reports changed field names (never values) and flags contact changes for auditing" time="0.001583299">
+        </testcase>
+        <testcase classname="application-plane/user-management/tests/unit/user-domain.test.ts" name="patient patch (RF14) &gt; does not bump the version when nothing changes" time="0.000411126">
+        </testcase>
+    </testsuite>
+    <testsuite name="application-plane/user-management-orchestrator/tests/unit/provisioning.test.ts" timestamp="2026-12-06T17:20:19.632Z" hostname="docker-desktop" tests="5" failures="0" errors="0" skipped="0" time="0.01034254">
+        <testcase classname="application-plane/user-management-orchestrator/tests/unit/provisioning.test.ts" name="RF2 user creation saga &gt; reserves, creates the identity, then activates with the Keycloak subject" time="0.005557044">
+        </testcase>
+        <testcase classname="application-plane/user-management-orchestrator/tests/unit/provisioning.test.ts" name="RF2 user creation saga &gt; fails without compensation when the reservation is rejected, and compensates after it" time="0.000578736">
+        </testcase>
+        <testcase classname="application-plane/user-management-orchestrator/tests/unit/provisioning.test.ts" name="RF2 user creation saga &gt; deletes again an identity created by an in-flight call after the first deletion ran" time="0.000345222">
+        </testcase>
+        <testcase classname="application-plane/user-management-orchestrator/tests/unit/provisioning.test.ts" name="RF2 role change and deactivation &gt; applies the database command first, then makes Keycloak converge" time="0.000748346">
+        </testcase>
+        <testcase classname="application-plane/user-management-orchestrator/tests/unit/provisioning.test.ts" name="RF2 role change and deactivation &gt; maps failure codes to HTTP statuses" time="0.00048263">
+        </testcase>
+    </testsuite>
+    <testsuite name="control-plane/onboarding-orchestrator/tests/unit/onboarding.test.ts" timestamp="2026-12-06T17:20:19.639Z" hostname="docker-desktop" tests="2" failures="0" errors="0" skipped="0" time="0.005953069">
+        <testcase classname="control-plane/onboarding-orchestrator/tests/unit/onboarding.test.ts" name="RF1 onboarding saga &gt; creates the tenant, then the Keycloak group and admin, then activates" time="0.003176297">
+        </testcase>
+        <testcase classname="control-plane/onboarding-orchestrator/tests/unit/onboarding.test.ts" name="RF1 onboarding saga &gt; fails on a rejected tenant and compensates Keycloak failures" time="0.001119469">
+        </testcase>
+    </testsuite>
+    <testsuite name="control-plane/tenant-management/tests/unit/tenant-domain.test.ts" timestamp="2026-12-06T17:20:19.642Z" hostname="docker-desktop" tests="5" failures="0" errors="0" skipped="0" time="0.053974206">
+        <testcase classname="control-plane/tenant-management/tests/unit/tenant-domain.test.ts" name="tenant lifecycle (RF1) &gt; activates a provisioning tenant once and treats a repetition as idempotent" time="0.004554896">
+        </testcase>
+        <testcase classname="control-plane/tenant-management/tests/unit/tenant-domain.test.ts" name="tenant lifecycle (RF1) &gt; never activates a failed onboarding and never fails an active tenant" time="0.002260447">
+        </testcase>
+        <testcase classname="control-plane/tenant-management/tests/unit/tenant-domain.test.ts" name="tenant lifecycle (RF1) &gt; validates slugs and IANA timezones" time="0.039248849">
+        </testcase>
+        <testcase classname="control-plane/tenant-management/tests/unit/tenant-domain.test.ts" name="tenant commands &gt; is idempotent per onboarding saga and rejects a slug used by another saga" time="0.003366318">
+        </testcase>
+        <testcase classname="control-plane/tenant-management/tests/unit/tenant-domain.test.ts" name="tenant commands &gt; emits TenantOnboarded only on the first activation" time="0.001181577">
+        </testcase>
+    </testsuite>
+</testsuites>

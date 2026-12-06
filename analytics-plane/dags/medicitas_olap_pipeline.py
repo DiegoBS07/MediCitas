@@ -156,7 +156,7 @@ def medicitas_olap_pipeline() -> None:
     register = PipelineJobOperator(task_id="register_fixture_batches", job="register_fixtures",
                                    args=["--env", ENV, "--fixture-path", "{{ params.fixture_path | shell }}"])
     validate_fixtures = PipelineJobOperator(task_id="validate_fixture_batches", job="validate_raw",
-                                            args=["--env", ENV, "--mode", "fixture"])
+                                            args=["--env", ENV, "--mode", "fixture", "--mode", "perf"])
 
     @task
     def select_reprocess_scope() -> dict[str, list[str]]:

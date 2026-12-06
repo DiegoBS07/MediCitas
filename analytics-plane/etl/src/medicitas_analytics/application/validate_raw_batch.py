@@ -12,6 +12,7 @@ from __future__ import annotations
 import gzip
 import logging
 import zlib
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from medicitas_analytics.domain.errors import DataError
@@ -43,7 +44,8 @@ class ValidateRawBatch:
         self._control = control
         self._inspector = inspector
 
-    def run(self, batch_id: str | None = None, mode: ExtractionMode | None = None) -> list[ValidationOutcome]:
+    def run(self, batch_id: str | None = None,
+            modes: Collection[ExtractionMode] | None = None) -> list[ValidationOutcome]:
         if batch_id is not None:
             record = self._control.get_batch(batch_id)
             if record is None:
@@ -55,7 +57,7 @@ class ValidateRawBatch:
             pending = [record]
         else:
             pending = [record for record in self._control.batches_with_status(BatchStatus.COMPLETE)
-                       if mode is None or record.mode is mode]
+                       if modes is None or record.mode in modes]
 
         return [self._validate(record) for record in pending]
 
