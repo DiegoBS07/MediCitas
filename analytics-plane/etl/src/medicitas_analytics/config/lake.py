@@ -41,14 +41,27 @@ class LakePaths:
     def raw_batch(self, source: str, batch_id: str) -> Path:
         return self.raw_source_root(source) / f"batch_id={batch_id}"
 
-    # -- later layers (Etapas 5–7) ----------------------------------------------------------------
+    # -- staging and quarantine (Etapa 5) ---------------------------------------------------------
     @property
     def staging_root(self) -> Path:
         return self.space_root / "staging"
 
+    def staging_table(self, table: str) -> Path:
+        """``staging/<table>/``: location of one ``medicitas_stage`` table (developers' decision,
+        Etapa 5: the directory carries the catalog table name, e.g. ``stg_appointments``)."""
+        return self.staging_root / table
+
+    def staging_partition(self, table: str, batch_id: str) -> Path:
+        return self.staging_table(table) / f"batch_id={batch_id}"
+
     @property
     def quarantine_root(self) -> Path:
         return self.space_root / "quarantine"
+
+    def quarantine_partition(self, batch_id: str) -> Path:
+        return self.quarantine_root / f"batch_id={batch_id}"
+
+    # -- later layers (Etapas 6–7) ----------------------------------------------------------------
 
     @property
     def warehouse_root(self) -> Path:

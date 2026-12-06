@@ -4,7 +4,8 @@ Every public method is one transaction. The only multi-statement transition is
 ``mark_validated_and_advance``: the batch becomes VALIDATED and the extraction checkpoint advances
 atomically, so a checkpoint can never point past a batch that was not persisted and validated.
 State transitions are guarded in SQL (``WHERE status = ...``) and raise ``ControlStateError`` when
-the batch is not in the expected state.
+the batch is not in the expected state. ``warehouse_apply`` (Etapa 5) records the application of each
+VALIDATED batch to the warehouse, independently of its extraction state (E2-2).
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from medicitas_analytics.config.settings import PostgresConnection
-from medicitas_analytics.domain.batches import BatchStatus, ExtractionMode, Snapshot
+from medicitas_analytics.domain.batches import ApplyStatus, BatchStatus, ExtractionMode, Snapshot
 
 APPLICATION_NAME = "medicitas-analytics-control"
 
@@ -212,6 +213,57 @@ class ControlRepository:
                 (status.value,),
             )
             return [self._to_record(row) for row in cursor.fetchall()]
+
+    # -- warehouse application state (warehouse_apply, E2-2) --------------------------------------
+    def batches_to_stage(self, batch_id: str | None = None) -> list[RawBatchRecord]:
+        """VALIDATED batches not yet PUBLISHED, in extraction order (developers' decision, Etapa 5:
+        already STAGED batches are staged again, so a repeated run produces the same result).
+        With ``batch_id``, only that batch, which must be one of them."""
+        query = sql.SQL(
+            "SELECT {columns} FROM {raw_batch} b WHERE b.status = %s "
+            "AND NOT EXISTS (SELECT 1 FROM {apply} a WHERE a.batch_id = b.batch_id AND a.status = %s) "
+            "AND (%s::text IS NULL OR b.batch_id = %s) ORDER BY b.created_at, b.batch_id"
+        ).format(columns=_BATCH_COLUMNS, raw_batch=self._table("raw_batch"), apply=self._table("warehouse_apply"))
+        with self._connect() as conn, conn.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(query, (BatchStatus.VALIDATED.value, ApplyStatus.PUBLISHED.value, batch_id, batch_id))
+            records = [self._to_record(row) for row in cursor.fetchall()]
+        if batch_id is not None and not records:
+            raise ControlStateError(f"batch {batch_id} is not VALIDATED or is already PUBLISHED")
+        return records
+
+    def mark_apply_pending(self, batch_id: str) -> None:
+        """The batch is being (re)staged: until ``mark_apply_staged`` its staging partitions are not
+        a finished result. A PUBLISHED batch is never reopened."""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                sql.SQL(
+                    "INSERT INTO {table} AS a (batch_id, status) VALUES (%s, %s) "
+                    "ON CONFLICT (batch_id) DO UPDATE SET status = EXCLUDED.status, staged_at = NULL "
+                    "WHERE a.status <> %s"
+                ).format(table=self._table("warehouse_apply")),
+                (batch_id, ApplyStatus.PENDING.value, ApplyStatus.PUBLISHED.value),
+            )
+            if cursor.rowcount != 1:
+                raise ControlStateError(f"batch {batch_id} is already PUBLISHED")
+
+    def mark_apply_staged(self, batch_id: str) -> None:
+        """Every staging partition of the batch is written and registered."""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                sql.SQL("UPDATE {} SET status = %s, staged_at = now() WHERE batch_id = %s AND status = %s")
+                .format(self._table("warehouse_apply")),
+                (ApplyStatus.STAGED.value, batch_id, ApplyStatus.PENDING.value),
+            )
+            if cursor.rowcount != 1:
+                raise ControlStateError(f"batch {batch_id} is not in state {ApplyStatus.PENDING.value}")
+
+    def apply_status(self, batch_id: str) -> ApplyStatus | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                sql.SQL("SELECT status FROM {} WHERE batch_id = %s").format(self._table("warehouse_apply")),
+                (batch_id,),
+            ).fetchone()
+            return None if row is None else ApplyStatus(row[0])
 
     # -- checkpoints ------------------------------------------------------------------------------
     def checkpoint(self, source: str) -> Checkpoint | None:

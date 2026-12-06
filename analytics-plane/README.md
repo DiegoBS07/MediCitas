@@ -451,3 +451,86 @@ Las pruebas de integración corren en el espacio `test` (`control_test`, `lake/t
 
 - **Etapa 5:** leer cada fuente desde `raw/<source>/batch_id=<id>/` (con `RawBatchInspector`/`LakePaths`), solo de lotes `VALIDATED` en control. `validate_raw` no crea la fila de `warehouse_apply`; la Etapa 5 debe tratar como pendientes los lotes `VALIDATED` sin aplicación registrada (o crearla al empezar).
 - **Etapa 8:** el DAG pasa el `batch_id` por XCom a `validate_raw --batch-id`. Las fallas de datos (código 1 de `validate_raw`) no deben reintentarse; las de configuración salen con 2. Dos extracciones simultáneas sobre el mismo espacio se abandonarían mutuamente sus lotes `WRITING`: el lease de D06.4 debe envolver `extract`.
+
+## Etapa 5 — Staging, calidad y cuarentena (PySpark)
+
+Cada lote `VALIDATED` pasa de la zona cruda a `medicitas_stage[_env]`: registros tipados, validados con las reglas de C9, normalizados a UTC con fechas locales de la clínica (D03.5), filtrados por alcance (D03.6) y deduplicados dentro del lote (D03.3). Los rechazados quedan en `quarantine_records` con todos sus motivos (D03.4). Todo corre en Spark, sin pandas ni bucles de Python por fila.
+
+### Código (pasos 5.1–5.7)
+
+| Capa | Módulo | Responsabilidad |
+|---|---|---|
+| `domain/` | `schemas.py` | `StructType` explícitos: crudo (cada campo de C4 como `StringType` + `_corrupt_record`), staging tipado (instantes como `<campo>_utc`) y cuarentena (C6). `RECORD_FIELDS` declara el tipo de destino de cada campo de C4 |
+| | `normalization.py` | Expresiones `Column`: instante ISO-8601 **con offset** → UTC (sin offset o fecha imposible → NULL), enteros, UUID, y fecha/hora local, `date_key` y mes con `from_utc_timestamp` y la zona IANA de la clínica |
+| | `rules.py` | Patrón Estrategia: `Rule(rule_id, reason_code, condition, detail)` y el catálogo R01–R10 de C9. `RecordContract` por fuente (clave de negocio, obligatorios, UUID). Un registro corrupto (R01) no se evalúa con las demás reglas |
+| | `appointments.py`, `reconciliation.py` | Estados de la cita, alcance (`held` diferido, `released` fuera de alcance), `RecordOutcome` y `StageCounts` (conciliación de C5) |
+| `application/` | `validator.py` | `RecordValidator`: compone cualquier lista de reglas en **una** proyección; `rule_ids` y `reason_codes` como arreglos, `reason_detail` con la explicación de cada motivo |
+| | `staging/records.py`, `staging/appointments.py` | `SourceStaging` (plantilla): normaliza → `_prepare` → reglas → resultado único por registro (rechazado → excluido por alcance → `row_number()` por clave de negocio con `version DESC`). `AppointmentStaging` agrega zona horaria y fechas locales, el alcance y los contadores |
+| | `stage_batch.py` | Caso de uso `StageBatch` con dependencias inyectadas (lector, almacén de particiones, directorio de clínicas, control, métricas, `FaultInjector`) |
+| `infrastructure/` | `spark/session.py` | Fábrica de `SparkSession`: `local[SPARK_LOCAL_CORES]`, catálogo Hive desde `SPARK_CONF_DIR`, sesión UTC y `timeParserPolicy=CORRECTED` |
+| | `staging/reader.py`, `staging/store.py`, `staging/clinics.py` | Lectura de las partes `part-*.jsonl.gz` con esquema explícito y `PERMISSIVE`; escritura de **una** partición por tabla y lote (`overwrite` solo del directorio del lote) y registro con `ALTER TABLE … ADD IF NOT EXISTS PARTITION … LOCATION`; zonas horarias de `dim_clinic` publicada (vacío antes de la primera publicación) |
+| | `control/repository.py`, `control/metrics.py` | `warehouse_apply` (`PENDING` → `STAGED`; nunca reabre un lote `PUBLISHED`) y `run_metrics` (upsert por `run_id`: un reintento reemplaza los contadores, no los suma) |
+| `jobs/` | `stage_batch.py` | Entrypoint para `spark-submit` (o `python -m`) |
+| `sql/ddl/` | `10_stage.sql` | DDL de las 6 tablas de `medicitas_stage[_env]` (externas, Parquet, `PARTITIONED BY (batch_id)`), aplicado por `warehouse-ddl` en los 3 espacios |
+
+```
+spark-submit --master "local[${SPARK_LOCAL_CORES}]" --driver-memory "${SPARK_DRIVER_MEMORY}" \
+  <site-packages>/medicitas_analytics/jobs/stage_batch.py [--env main|test|perf] [--run-id <id>] \
+  [--dag-run-id <id>] [--batch-id <id>] [--mode <modo>] [--fault-point stage.after_write[:N]]
+```
+
+### Flujo por lote
+
+1. `warehouse_apply` → `PENDING` (la fila se crea aquí; `validate_raw` no la crea).
+2. Dimensiones (`clinics`, `professionals`, `services`, `specialties`): tipado, reglas genéricas y la versión máxima por clave.
+3. Citas: zona horaria de la clínica (primero las clínicas del lote, después `dim_clinic` publicada), fechas locales, R01–R10, alcance y deduplicación.
+4. Antes de escribir: las citas leídas deben coincidir con el manifiesto y `leídos = válidos + rechazados + diferidos + fuera de alcance + duplicados`; si no, el lote no se escribe.
+5. Una partición por tabla: `staging/stg_<fuente>/batch_id=<id>/` con los válidos y `quarantine/batch_id=<id>/` con los rechazados de todas las fuentes (un archivo Parquet por partición).
+6. Punto de falla `stage.after_write`, luego `warehouse_apply` → `STAGED`. Al final de la corrida, los contadores de las citas en `run_metrics` (`status = 'STAGED'`, duración en `task_durations.stage_batch`).
+
+Una falla deja el lote en `PENDING`. La corrida siguiente reescribe las mismas particiones en la misma ubicación sin tocar las de otros lotes.
+
+### Decisiones de los desarrolladores tomadas en la Etapa 5 (2026-12-05)
+
+1. El directorio de staging lleva el nombre de la tabla del catálogo: `staging/stg_appointments/batch_id=<id>/` (C2 `staging/<table>/`).
+2. Las dimensiones también pasan por las reglas genéricas (R01, R02, R03, R04, R07) y sus rechazos van a `quarantine_records` con su `source`. `run_metrics` concilia solo las citas (el hecho); la conciliación por Thrift filtra `source = 'appointments'`.
+3. Cada corrida procesa todos los lotes `VALIDATED` que aún no están `PUBLISHED`, incluso los ya `STAGED`, en orden de extracción (o solo `--batch-id`). Repetir la corrida da el mismo resultado.
+
+### Detalles de implementación (sin cambio de arquitectura)
+
+- **Orden de clasificación.** Sigue el paso 5.3: reglas → alcance → deduplicación. La ventana `row_number()` solo compite entre candidatos válidos y en alcance. Los empates de versión se desempatan por `updated_at`/`replicated_at` y luego por el texto crudo, así que el mismo lote siempre deja el mismo registro.
+- **Obligatorios de las dimensiones (R02):** la clave de negocio y `version`; en `clinics` también `timezone`, porque sin ella no hay fechas locales (R10).
+- **`raw_record`** es la línea corrupta tal cual (R01) o el registro leído serializado con sus campos de C4 (nulos incluidos, valores como texto). Nunca contiene campos fuera del contrato.
+- **`read`** se mide sobre los registros crudos, de forma independiente de la clasificación. Así la conciliación detecta un registro perdido o multiplicado (por ejemplo, por un join), no solo una identidad aritmética.
+- **Fechas locales en staging:** `scheduled_start_local`, `scheduled_date_key`, `scheduled_month` (partición del hecho, D04.4) y las claves locales de creación, cancelación y desenlace (NULL si no aplican; la Etapa 6 las traduce a `-1`).
+- **`spark.sql.legacy.timeParserPolicy=CORRECTED`:** una fecha imposible es NULL y R04 la rechaza, en lugar de abortar el job.
+- **`run_metrics.mode`:** `--mode` si se pasa; si no, el modo de los lotes (`initial`, `incremental`, o varios unidos por coma).
+
+### Pruebas (paso 5.8)
+
+| Archivo | Marcadores | Qué prueba |
+|---|---|---|
+| `tests/unit/test_quality_rules.py` | `e2("E2-5")`, `ca("CA5")` | Cada regla R02–R10 con casos inválidos y válidos sobre los mismos campos; R01 solo (sin ruido); registro con varios motivos (`["R03","R06","R07"]` y su detalle); catálogo R01–R10 sin R11; reglas genéricas de las dimensiones; fila de cuarentena con clave y registro crudo |
+| `tests/unit/test_appointment_staging.py` | `e2("E2-5")`, `ca("CA5")` | Cita a las 19:00 en Costa Rica (01:00 UTC del día siguiente) en su día y mes locales; cambio de mes; mismo instante con offsets distintos en clínicas de UTC−6 y UTC−5; claves locales opcionales; zona del lote antes que la publicada; `held`/`released`; versión máxima y duplicados; desempate determinista; esquema de `stg_appointments`; conciliación con los 5 resultados |
+| `tests/unit/test_dimension_staging.py`, `test_reconciliation.py` | `e2("E2-5")` | Versión máxima de dimensiones, esquemas tipados, cuarentena de dimensiones, `StageCounts` |
+| `tests/unit/test_stage_batch_use_case.py` | `e2("E2-5")` | `StageBatch` con dobles: una partición por tabla, `PENDING` → `STAGED`, métricas; `stage.after_write` deja el lote `PENDING` sin métricas; conteo distinto del manifiesto no escribe nada; varios lotes suman |
+| `tests/unit/test_staging_schemas.py` | `e2("E2-5")`, `e2("E2-10")` | Campos tipados = C4; esquema crudo todo texto; `10_stage.sql` aplicado a un catálogo en memoria coincide columna por columna con los esquemas de `domain/schemas.py` (partición y ubicación incluidas); ninguna columna prohibida |
+| `tests/unit/test_no_pandas.py` | `e2("E2-5")` | Ningún módulo de `medicitas_analytics` importa pandas ni usa `toPandas`/`pandas_udf`/`applyInPandas`/`mapInPandas`, e importar el paquete completo en un intérprete nuevo no carga pandas |
+| `tests/integration/test_stage_batch.py` | `e2("E2-5")`, `ca("CA5")` | Lote inicial real en el espacio `test` → `spark-submit` del job → `STAGED`, `run_metrics` concilia y coincide con `count(*)` por el Thrift Server; segunda corrida idéntica (mismos conteos, un archivo por partición, métricas no duplicadas); `stage.after_write` → código 1, `PENDING`, sin métricas, y el reintento lo deja `STAGED`; falla en `main` → código 2 |
+
+Las pruebas unitarias usan una `SparkSession` local creada con la misma fábrica de los jobs (`hive=False`: catálogo en memoria, sin metastore). El fixture `clean_stage_space` borra además las particiones del espacio `test` (catálogo vía Thrift y directorios).
+
+### Verificación (criterios de aceptación de la Etapa 5, 2026-12-05)
+
+| Criterio | Resultado |
+|---|---|
+| El lote inicial de la Etapa 4 se procesa a staging | ✅ `docker compose run --rm warehouse-ddl` creó las tablas en los 3 espacios. `docker compose exec airflow-scheduler spark-submit --master local[2] … stage_batch.py --env main --run-id acceptance-etapa5` → `exit=0`. Lote `initial-20261206T045708Z-4638`: `warehouse_apply` `STAGED` |
+| `count(*)` por el Thrift Server concilia con `run_metrics` | ✅ `run_metrics`: leídos 2444 = válidos 2440 + rechazados 0 + diferidos 0 + fuera de alcance 4 (`released`) + duplicados 0. Thrift: `stg_appointments` 2440 (attended 1338, booked 700, cancelled 244, no_show 141, rescheduled 17), `quarantine_records` 0; `stg_clinics` 5, `stg_professionals` 31, `stg_services` 24, `stg_specialties` 11 (iguales al manifiesto). Ejemplo de fecha local: 00:15 UTC del 23/10 → 18:15 del 22/10 en Costa Rica, `scheduled_date_key` 20261022. Un archivo Parquet por partición, `airflow:1500` `rw-rw-r--` |
+| Pruebas de 5.8 | ✅ `docker compose run --rm analytics-tests pytest` → 232 passed (188 unitarias + 44 de integración, incluidas las de las Etapas 3 y 4) |
+| Suite Vitest de la Etapa 1 | No aplica: la etapa no toca el OLTP ni el compose |
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 6:** leer `stg_*` de los lotes `STAGED` de la corrida (las particiones de `medicitas_stage[_env]`). Las citas ya vienen en alcance y deduplicadas, con `version`, instantes UTC y claves locales (NULL → `-1`). Para R11 `STALE_VERSION`, tener en cuenta que volver a preparar un lote reescribe toda su partición de `quarantine_records`. `rows_stale`, `rows_inserted`, `rows_updated` e `inferred_members` se agregan a la fila de `run_metrics` del mismo `run_id`.
+- **Etapa 7:** al publicar, `warehouse_apply` → `PUBLISHED` con `publication_id`. Un lote `PUBLISHED` ya no se vuelve a preparar.
+- **Etapa 8:** `spark_stage_batch` llama al job con `--run-id`/`--dag-run-id` del DAG run y `--mode` del parámetro. Una falla de staging deja los lotes `PENDING` y el reintento de la tarea es seguro.

@@ -25,6 +25,17 @@ class BatchStatus(str, Enum):
     FAILED = "FAILED"
 
 
+class ApplyStatus(str, Enum):
+    """``warehouse_apply.status`` (contract C5): application of a VALIDATED batch to the warehouse.
+    PENDING while its staging partitions are being written, STAGED once they are complete
+    (Etapa 5), PUBLISHED or FAILED after the publication (Etapa 7)."""
+
+    PENDING = "PENDING"
+    STAGED = "STAGED"
+    PUBLISHED = "PUBLISHED"
+    FAILED = "FAILED"
+
+
 _TIMESTAMP_FORMAT = "%Y%m%dT%H%M%SZ"
 _BATCH_ID_PATTERN = re.compile(
     r"^(?P<mode>initial|incremental|fixture|perf)-(?P<stamp>\d{8}T\d{6}Z)-(?P<sequence>\d+)$"
