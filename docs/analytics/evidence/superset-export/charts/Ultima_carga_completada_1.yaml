@@ -1,0 +1,28 @@
+slice_name: "\xDAltima carga completada"
+description: null
+certified_by: null
+certification_details: null
+viz_type: table
+params:
+  viz_type: table
+  datasource: 2__table
+  query_mode: raw
+  groupby: []
+  metrics: []
+  all_columns:
+  - clinic_name
+  - completed_at_utc
+  - publication_id
+  adhoc_filters: []
+  row_limit: 1000
+  order_desc: true
+  timeseries_limit_metric: null
+  table_timestamp_format: '%Y-%m-%d %H:%M'
+  show_cell_bars: false
+  include_search: false
+  order_by_cols: []
+query_context: null
+cache_timeout: null
+uuid: c2bb25e3-a64c-4b64-b025-91ed3a211318
+version: 1.0.0
+dataset_uuid: dc26aa2f-2911-4ae9-990e-405db89e96ca

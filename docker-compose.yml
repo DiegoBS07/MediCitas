@@ -809,9 +809,14 @@ services:
       SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
       # Spark SQL through the HiveServer2 protocol; the Thrift Server needs no password (D09.4).
       SUPERSET_WAREHOUSE_URI: hive://superset@spark-thrift-server:10000/medicitas_dw
+      # Etapa 9: clinic accounts admin.<slug> and the pipeline service account (D09.2, D09.3).
+      SUPERSET_CLINIC_USER_PASSWORD: ${SUPERSET_CLINIC_USER_PASSWORD}
+      SUPERSET_PIPELINE_USERNAME: ${SUPERSET_PIPELINE_USERNAME}
+      SUPERSET_PIPELINE_PASSWORD: ${SUPERSET_PIPELINE_PASSWORD}
     volumes:
       - ./analytics-plane/bootstrap/superset:/opt/medicitas/bootstrap:ro
-      - ./analytics-plane/superset/provision:/opt/medicitas/superset/provision:ro
+      # provision/ (provision.py, clinics.json) and bundle/ (dashboards exported as YAML, step 9.2).
+      - ./analytics-plane/superset:/opt/medicitas/superset:ro
     networks:
       - analytics-internal
     depends_on:
@@ -868,6 +873,11 @@ services:
       AIRFLOW_API_URL: http://airflow-api-server:8080
       AIRFLOW_ADMIN_USERNAME: ${AIRFLOW_ADMIN_USERNAME}
       AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+      # Tests only (Etapa 9, step 9.5): Superset administrator and clinic accounts (RLS, CA7).
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
+      SUPERSET_CLINIC_USER_PASSWORD: ${SUPERSET_CLINIC_USER_PASSWORD}
     volumes:
       - lakehouse:/opt/medicitas/lake
       - ./analytics-plane:/opt/medicitas/analytics-plane:ro

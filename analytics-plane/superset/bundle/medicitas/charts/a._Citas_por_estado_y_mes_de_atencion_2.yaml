@@ -1,0 +1,37 @@
+slice_name: "a. Citas por estado y mes de atenci\xF3n"
+description: null
+certified_by: null
+certification_details: null
+viz_type: echarts_timeseries_bar
+params:
+  viz_type: echarts_timeseries_bar
+  datasource: 1__table
+  x_axis: scheduled_month
+  metrics:
+  - citas
+  groupby:
+  - status_label_es
+  adhoc_filters:
+  - clause: WHERE
+    subject: scheduled_date
+    operator: TEMPORAL_RANGE
+    comparator: No filter
+    expressionType: SIMPLE
+  row_limit: 10000
+  stack: true
+  show_legend: true
+  show_value: false
+  x_axis_title: "Mes de atenci\xF3n programada"
+  x_axis_title_margin: 30
+  y_axis_title: Citas
+  y_axis_title_margin: 40
+  y_axis_format: ',d'
+  x_axis_sort_asc: true
+  orientation: vertical
+  rich_tooltip: true
+  truncate_metric: true
+query_context: null
+cache_timeout: null
+uuid: fc1fa86c-c3c1-4f20-9e60-c0fcaa6e96af
+version: 1.0.0
+dataset_uuid: 891117aa-d93a-49f4-898d-69177c55d111

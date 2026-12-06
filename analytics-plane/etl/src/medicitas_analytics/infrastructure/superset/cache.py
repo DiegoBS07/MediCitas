@@ -7,9 +7,10 @@ of its charts: the next query is computed again and the old entries become unrea
 with the cache timeout). It runs with the pipeline service account (``SUPERSET_PIPELINE_USERNAME``,
 ``can_write on Dataset`` only; provisioned in Etapa 9).
 
-Before Etapa 9 Superset has neither the account nor the datasets: the invalidation reports
-``account_not_provisioned`` or ``no_datasets`` and the task still succeeds (step 8.5). A failure of
-Superset itself (5xx, timeout) is raised, so the task is retried.
+Since Etapa 9 ``superset-init`` provisions the account and the datasets on every start, so a rejected
+login is an error (wrong password, account removed) and is raised like any other failure of Superset
+(5xx, timeout): the task is retried and then fails visibly. A Superset without the exposed datasets
+(e.g. an emptied metadata database) reports ``no_datasets`` and succeeds.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
@@ -35,7 +37,6 @@ TIMEOUT_SECONDS = 30
 class InvalidationStatus(str, Enum):
     INVALIDATED = "invalidated"
     NO_DATASETS = "no_datasets"
-    ACCOUNT_NOT_PROVISIONED = "account_not_provisioned"
 
 
 @dataclass(frozen=True)
@@ -86,9 +87,8 @@ class SupersetCacheInvalidator:
             "username": self._endpoint.username, "password": self._endpoint.password, "provider": "db",
             "refresh": False})
         if login.status_code in (401, 403):
-            logger.warning("Superset pipeline account not provisioned yet (Etapa 9): nothing to invalidate",
-                           extra={"fields": {"username": self._endpoint.username}})
-            return InvalidationResult(InvalidationStatus.ACCOUNT_NOT_PROVISIONED)
+            raise RuntimeError(f"Superset rejected the pipeline account {self._endpoint.username} "
+                               f"(HTTP {login.status_code}): check SUPERSET_PIPELINE_USERNAME/PASSWORD")
         login.raise_for_status()
         self._session.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
         csrf = self._request("GET", "/api/v1/security/csrf_token/")
@@ -103,9 +103,13 @@ class SupersetCacheInvalidator:
             logger.info("Superset has no exposed datasets yet: nothing to invalidate",
                         extra={"fields": {"schema": self._schema}})
             return InvalidationResult(InvalidationStatus.NO_DATASETS)
+        # The instant makes every PUT a real change: an identical description would not update the
+        # row, so changed_on (part of the cache key) would stay and the cache would survive.
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         for dataset_id, name in targets:
             update = self._request("PUT", f"/api/v1/dataset/{dataset_id}",
-                                   json={"description": f"Datos de la publicación {publication_id}"})
+                                   json={"description": f"Datos de la publicación {publication_id} "
+                                                        f"(caché invalidada {stamp})"})
             update.raise_for_status()
             logger.info("Superset dataset cache invalidated", extra={"fields": {
                 "dataset": name, "dataset_id": dataset_id, "publication_id": publication_id}})

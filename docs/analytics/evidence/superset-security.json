@@ -1,0 +1,86 @@
+{
+  "roles": {
+    "clinic_viewer": [
+      "can_dashboard on Superset",
+      "can_get on MenuApi",
+      "can_log on Superset",
+      "can_read on Chart",
+      "can_read on Dashboard",
+      "can_read on DashboardFilterStateRestApi",
+      "can_time_range on Api",
+      "can_write on DashboardFilterStateRestApi",
+      "datasource_access on [MediCitas Warehouse].[v_appointment_analytics](id:1)",
+      "datasource_access on [MediCitas Warehouse].[v_load_status](id:2)",
+      "menu_access on Dashboards"
+    ],
+    "clinic_clinica-san-jose": [],
+    "clinic_centro-medico-heredia": [],
+    "clinic_clinica-del-istmo": [],
+    "pipeline_cache_invalidation": [
+      "can_read on Dataset",
+      "can_read on SecurityRestApi",
+      "can_write on Dataset",
+      "datasource_access on [MediCitas Warehouse].[v_appointment_analytics](id:1)",
+      "datasource_access on [MediCitas Warehouse].[v_load_status](id:2)",
+      "datasource_access on [MediCitas Warehouse].[v_pipeline_operations](id:3)"
+    ]
+  },
+  "row_level_security": [
+    {
+      "name": "rls_centro-medico-heredia",
+      "filter_type": "Regular",
+      "clause": "tenant_id = '10000000-0000-4000-8000-000000000002'",
+      "roles": [
+        "clinic_centro-medico-heredia"
+      ],
+      "datasets": [
+        "v_appointment_analytics",
+        "v_load_status",
+        "v_pipeline_operations"
+      ]
+    },
+    {
+      "name": "rls_clinica-del-istmo",
+      "filter_type": "Regular",
+      "clause": "tenant_id = '10000000-0000-4000-8000-000000000003'",
+      "roles": [
+        "clinic_clinica-del-istmo"
+      ],
+      "datasets": [
+        "v_appointment_analytics",
+        "v_load_status",
+        "v_pipeline_operations"
+      ]
+    },
+    {
+      "name": "rls_clinica-san-jose",
+      "filter_type": "Regular",
+      "clause": "tenant_id = '10000000-0000-4000-8000-000000000001'",
+      "roles": [
+        "clinic_clinica-san-jose"
+      ],
+      "datasets": [
+        "v_appointment_analytics",
+        "v_load_status",
+        "v_pipeline_operations"
+      ]
+    }
+  ],
+  "accounts": {
+    "svc_pipeline": [
+      "pipeline_cache_invalidation"
+    ],
+    "admin.clinica-san-jose": [
+      "clinic_clinica-san-jose",
+      "clinic_viewer"
+    ],
+    "admin.centro-medico-heredia": [
+      "clinic_centro-medico-heredia",
+      "clinic_viewer"
+    ],
+    "admin.clinica-del-istmo": [
+      "clinic_clinica-del-istmo",
+      "clinic_viewer"
+    ]
+  }
+}

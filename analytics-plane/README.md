@@ -783,3 +783,77 @@ El DAG queda **pausado**, como se crea (D06.7). Despausarlo activa las corridas 
 - **Etapa 9:** al provisionar la cuenta `SUPERSET_PIPELINE_USERNAME` con `can_write on Dataset`, `invalidate_superset_cache` pasa sola de `account_not_provisioned` a `invalidated`. Conviene que un 401 deje de considerarse "aún sin cuenta" una vez provisionada (hoy se registra como advertencia).
 - **Etapa 10:** el conjunto de control se carga con `mode=fixture` y `env=test`; cada lote va en `<fixture_path>/fixture-<UTC>-<n>/<fuente>/` con partes y manifiesto C3 (`snapshot`, `xmin_to`).
 - **Etapa 11:** el conjunto de rendimiento puede registrarse igual (modo `perf` de los ids si el generador escribe en `raw/` directamente, o como fixtures en `env=perf`).
+
+## Etapa 9 — Indicadores, dashboard, roles, RLS y caché
+
+Los cuatro indicadores de la sección 6.8 quedan como consultas Spark SQL versionadas y como métricas de Superset, con una sola definición: cocientes de sumas con `NULLIF`, así un denominador nulo se muestra como "Sin datos". El dashboard **Indicadores de citas** se provisiona solo en cada arranque, con cuentas de clínica restringidas por RLS. El dashboard **Operación del pipeline** (P2) queda reservado a los administradores.
+
+### Código y configuración (pasos 9.1–9.4)
+
+| Parte | Archivo | Responsabilidad |
+|---|---|---|
+| Indicadores (9.1) | `sql/indicators/{a_citas_por_estado,b_tasa_ausentismo,c_tasa_cancelacion,d_anticipacion_promedio}.sql` | Fórmulas exactas de la sección 6.8 sobre `v_appointment_analytics`, con los marcadores `:warehouse`, `:tenant_id`, `:period_from`, `:period_to` y `:breakdown` |
+| | `domain/indicators.py`, `jobs/run_indicator.py` | Validación estricta antes de ejecutar nada: UUID en minúsculas, fechas reales `YYYY-MM-DD` en orden y desglose de una lista blanca (`none`, `professional`, `service`), que se traduce a una columna fija. Los valores se insertan entre comillas y la base del warehouse sale del espacio de ejecución, nunca del usuario. Se ejecuta en el Thrift Server y devuelve una línea JSON por fila |
+| Bundle (9.2) | `superset/bundle/medicitas/` | YAML de exportación de Superset versionado: 3 datasets (`v_appointment_analytics` con las métricas a–d y etiquetas en español; `v_load_status`; `v_pipeline_operations`), 8 gráficos y 2 dashboards. La URI de la conexión es `${SUPERSET_WAREHOUSE_URI}` y se inyecta al importar |
+| | `superset/bundle/build_bundle.py` | Herramienta de desarrollo (no corre en `up`): crea o actualiza los objetos por la API REST como administrador y exporta el YAML. Úsenla solo para cambiar los dashboards |
+| Provisión (9.3) | `superset/provision/provision.py` (fases `base` y `access`), `superset/provision/clinics.json` | Las 3 clínicas de la semilla. Rol `clinic_viewer`, roles `clinic_<slug>` con su regla RLS, cuentas `admin.<slug>` y la cuenta del pipeline. Los permisos de cada rol se fijan **exactamente** en cada arranque, así cualquier permiso agregado a mano desaparece |
+| Inicialización (9.4) | `bootstrap/superset/superset-init.sh` | `db upgrade` → `init` → `provision --phase base` → zip del bundle con la URI inyectada → `superset import-dashboards` → `provision --phase access`. Idempotente: la importación sobrescribe por UUID |
+| Evidencia (9.4) | `docs/analytics/evidence/superset-export/`, `docs/analytics/evidence/superset-security.json` | Exportación de los dashboards tal como quedaron provisionados (vía `GET /api/v1/dashboard/export/`) y volcado de roles, permisos, reglas RLS y cuentas |
+
+```
+python -m medicitas_analytics.jobs.run_indicator --indicator b --tenant-id 10000000-0000-4000-8000-000000000001 \
+  --period-from 2026-10-01 --period-to 2026-12-31 --breakdown professional [--env main|test|perf]
+```
+
+### Dashboard "Indicadores de citas" (D08.3, P3)
+
+- Tarjeta **Última carga completada** (`v_load_status`: clínica, instante y publicación) y una nota: no es tiempo real; "Sin datos" significa sin denominador; el periodo es la fecha de atención programada en hora local; la especialidad del profesional es la que tenía al reservarse.
+- **a.** Citas por estado y mes de atención (barras apiladas; "Reprogramada" es un estado propio). **b.** Tasa de ausentismo y **c.** tasa de cancelación (%). **d.** Anticipación promedio (horas).
+- **Desglose por profesional** y **por servicio** (tablas con los cuatro indicadores).
+- Filtros nativos: **Clínica** (P3; para una cuenta de clínica sus valores ya están restringidos por la RLS), **Periodo de atención programada**, **Profesional**, **Servicio**, **Especialidad**.
+
+### Cuentas y permisos (D09.2, D09.3)
+
+| Cuenta | Roles | Puede | No puede |
+|---|---|---|---|
+| `SUPERSET_ADMIN_USERNAME` | `Admin` | Todo, sin RLS: todas las clínicas | — |
+| `admin.<slug>` (3) | `clinic_viewer` + `clinic_<slug>` | Ver "Indicadores de citas" y sus gráficos (API de datos de gráficos), filtros nativos, solo los datasets `v_appointment_analytics` y `v_load_status`, siempre con `tenant_id = '<su clínica>'` | SQL Lab, editar datasets, gráficos o dashboards, exportar CSV o el dashboard, explore, `v_pipeline_operations`, el dashboard de operación, las tablas base, listar datasets |
+| `SUPERSET_PIPELINE_USERNAME` | `pipeline_cache_invalidation` | `can_read`/`can_write on Dataset`, el token CSRF y acceso a los 3 datasets expuestos, de los que es co-dueña: los actualiza para invalidar la caché | Todo lo demás |
+
+Permisos exactos de `clinic_viewer`: `can_read on Dashboard`, `can_read on Chart`, `can_dashboard on Superset`, `can_read`/`can_write on DashboardFilterStateRestApi` (estado de los filtros de la página), `can_time_range on Api`, `can_log on Superset`, `can_get on MenuApi`, `menu_access on Dashboards` y `datasource_access` sobre los dos datasets. La regla RLS de cada clínica es *Regular* y cubre los **tres** datasets expuestos.
+
+### Detalles de implementación (sin cambio de arquitectura)
+
+- **Cuentas `admin.<slug>`** (§4.4). El comentario de `.env.example` que decía `clinica_<slug>` se corrigió: era el pendiente señalado en la Etapa 2.
+- **La cuenta del pipeline** queda con `can_read`/`can_write on Dataset` (decisión de la Etapa 0, en lugar de `can_invalidate on CacheRestApi`) y además:
+  - `can_read on SecurityRestApi` para pedir el token CSRF del `PUT`; con la API de seguridad de FAB apagada, solo expone ese endpoint;
+  - co-propiedad de los datasets expuestos, porque Superset solo deja actualizar un dataset a sus dueños.
+- **Invalidación (corrección encontrada en esta etapa).** Un `PUT` con la misma descripción no actualizaba la fila, así que `changed_on` y la caché seguían igual. Pasaba al invalidar dos veces con la misma publicación. La descripción ahora incluye el instante de la invalidación.
+- **Cuenta del pipeline rechazada.** Como `superset-init` crea la cuenta en cada arranque, un login rechazado del pipeline es un error que se reintenta, y ya no un "todavía sin cuenta" (`account_not_provisioned` se eliminó).
+- **Layout del dashboard.** Los gráficos del layout llevan `uuid` y `sliceName`. Sin ellos, la exportación los trataba como huérfanos y la importación dejaba tarjetas sin título y una fila duplicada al final, problema detectado al revisar el dashboard en el navegador.
+- **Gráficos sin `query_context`.** Los gráficos se crearon por la API sin `query_context`: el dashboard consulta con `POST /api/v1/chart/data` y no lo necesita, pero `GET /api/v1/chart/{id}/data` responde "save the chart again". Las pruebas consultan por `POST /api/v1/chart/data`, que es además el camino que un usuario podría manipular.
+- **`docker-compose.yml`:**
+  - `superset-init` monta `analytics-plane/superset` completo (provisión y bundle) y recibe `SUPERSET_CLINIC_USER_PASSWORD` y las credenciales del pipeline;
+  - `analytics-tests` recibe `SUPERSET_URL` y las credenciales de admin y de clínica, solo para las pruebas.
+
+### Pruebas (paso 9.5)
+
+| Archivo | Marcadores | Qué prueba |
+|---|---|---|
+| `tests/unit/test_indicators_and_dashboards.py` | `e2("E2-9")`, `e2("E2-10")` | Cada consulta se renderiza sin marcadores, con valores validados y la base del espacio; fórmulas de la sección 6.8 (`NULLIF`, exclusión de reprogramadas). Se rechazan antes de consultar: UUID inyectado, fecha con SQL, fecha imposible, periodo invertido, desglose fuera de la lista. Bundle: métricas a–d como cocientes de sumas, conexión `${SUPERSET_WAREHOUSE_URI}` con `allow_dml`/`expose_in_sqllab` en falso, tarjetas, nota y los 5 filtros nativos, gráficos con `uuid`, dashboard de operación solo sobre `v_pipeline_operations`. Provisión: `clinic_viewer` sin SQL Lab, edición, exportación ni explore; permisos del pipeline; clínicas de la semilla; los permisos de un rol se fijan exactamente en cada corrida |
+| `tests/unit/test_superset_cache.py` | `e2("E2-9")` | `PUT` solo a los datasets expuestos de `main`, con publicación e instante en la descripción; sin datasets no hace nada; una cuenta rechazada o un 5xx se propagan para reintentar |
+| `tests/integration/test_superset_security.py` | `e2("E2-9")`, `e2("E2-10")`, `ca("CA6")`, `ca("CA7")` | Con sesiones como las de un navegador (formulario de login + token CSRF de la página): (1) cada dataset expuesto tiene una regla RLS *Regular* para cada rol de clínica; (2) cada cuenta de clínica solo recibe su clínica en los datasets de su dashboard, aun filtrando por el `tenant_id` de otra o con un `WHERE … OR 1 = 1`; (3) la misma consulta con dos cuentas da resultados distintos y correctos, y la repetida sale de la caché; (4) SQL Lab, editar dataset o gráfico, exportar CSV, el dataset del pipeline y la lista de datasets → 403, el dashboard de operación → 404; (5) con la compuerta de `main` cerrada, la consulta falla con el mensaje de la compuerta (dos veces: el error no se cachea) y al abrirla responde fresca; (6) las métricas del dashboard coinciden con `sql/indicators` (`run_indicator`); (7) la invalidación del pipeline hace recalcular un gráfico cacheado; (8, lenta) tras una corrida incremental real del DAG sobre `main`, la tarjeta de última carga muestra la publicación nueva sin venir de la caché |
+
+### Verificación (criterios de aceptación de la Etapa 9, 2026-12-06)
+
+| Criterio | Resultado |
+|---|---|
+| Desde cero y con una carga inicial, el dashboard muestra los cuatro indicadores y la última carga al administrador, y a una cuenta de clínica solo su clínica | ✅ **Datos:** la pila se levantó desde volúmenes vacíos al inicio de la Etapa 6 y la carga inicial de `main` está publicada (Etapas 6–8). **Superset desde cero:** `superset-init` contra una base de metadatos vacía y temporal (`SUPERSET_DB_NAME=superset_scratch`, borrada después) importó 2 dashboards, 8 gráficos y 3 datasets y creó 3 reglas RLS, con roles, permisos y cuentas iguales a los de la instancia en uso (salvo ids internos). **En el navegador:** como `admin_evaluador`, última carga de las 3 clínicas, b = 10,0 %, c = 10,5 %, d = 105,1 h, citas por estado y mes y desgloses; como `admin.clinica-del-istmo`, solo Clínica del Istmo (1 clínica y 3 profesionales en los filtros; b = 10,0 %, c = 10,4 %, d = 105,0 h) y solo el menú de dashboards |
+| CA1: tras reiniciar `superset`, dashboards, roles y RLS persisten | ✅ `docker compose restart superset` → `healthy`; el volcado de roles, permisos, RLS y cuentas es idéntico antes y después (`docs/analytics/evidence/superset-security.json`), y las pruebas de seguridad pasan después del reinicio |
+| Pruebas de 9.5 | ✅ `docker compose run --rm analytics-tests pytest` → 433 passed (Etapas 2–9). Las de seguridad se corrieron dos veces seguidas sin fallos |
+| Suite Vitest de la Etapa 1 (la etapa toca `docker-compose.yml`) | ✅ Unitarias 93/93 e integración 98/98 (`node:24`, red de host, shim de `docker compose`) |
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 10:** los valores esperados del conjunto de control pueden compararse con `run_indicator` (por clínica, periodo y desglose) y con `POST /api/v1/chart/data` usando las métricas del dataset. Superset solo lee `main`, así que el conjunto de control (espacio `test`) se verifica con `run_indicator --env test`. Las pruebas de CA7 ya existen en `test_superset_security.py`.
+- **Etapa 12:** documentar las cuentas de clínica (`admin.<slug>` / `SUPERSET_CLINIC_USER_PASSWORD`), el procedimiento de `build_bundle.py` para cambiar dashboards y la evidencia de `docs/analytics/evidence/`.

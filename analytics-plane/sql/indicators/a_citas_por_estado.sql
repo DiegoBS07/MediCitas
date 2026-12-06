@@ -1,0 +1,16 @@
+-- a. Cantidad de citas por estado y periodo (section 6.8 of the decision; E2-9).
+-- "Reprogramada" is a state of its own. Period = month of the scheduled care (local date of the clinic).
+-- Markers, substituted by medicitas_analytics.jobs.run_indicator after strict validation:
+--   :warehouse (database of the execution space), :tenant_id (UUID), :period_from / :period_to
+--   (YYYY-MM-DD, both included), :breakdown (whitelisted column: none, professional or service).
+SELECT
+  scheduled_month AS periodo,
+  :breakdown AS desglose,
+  status_order,
+  status_label_es AS estado,
+  COUNT(*) AS citas
+FROM :warehouse.v_appointment_analytics
+WHERE tenant_id = :tenant_id
+  AND scheduled_date BETWEEN :period_from AND :period_to
+GROUP BY scheduled_month, :breakdown, status_order, status_label_es
+ORDER BY periodo, desglose, status_order

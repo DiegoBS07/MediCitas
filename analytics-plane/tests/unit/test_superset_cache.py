@@ -56,18 +56,23 @@ def test_every_exposed_dataset_of_the_warehouse_is_updated() -> None:
 
     assert result.status is InvalidationStatus.INVALIDATED
     assert result.datasets == ("v_appointment_analytics", "v_load_status")
-    puts = [(path, body) for method, path, body in session.calls if method == "PUT"]
-    assert puts == [("/api/v1/dataset/1", {"description": "Datos de la publicación pub-1"}),
-                    ("/api/v1/dataset/2", {"description": "Datos de la publicación pub-1"})]
+    puts = [(path, body["description"]) for method, path, body in session.calls if method == "PUT"]
+    assert [path for path, _ in puts] == ["/api/v1/dataset/1", "/api/v1/dataset/2"]
+    # The publication and the instant: every invalidation really changes the dataset (changed_on).
+    assert all(text.startswith("Datos de la publicación pub-1 (caché invalidada ") for _, text in puts)
     assert session.headers["Authorization"] == "Bearer token" and session.headers["X-CSRFToken"] == "csrf"
 
 
-def test_before_etapa_9_there_is_nothing_to_invalidate() -> None:
-    """Step 8.5: without the pipeline account or without datasets the task succeeds doing nothing."""
-    assert SupersetCacheInvalidator(ENDPOINT, "medicitas_dw", session=FakeSession(login=401)) \
-        .invalidate("pub-1").status is InvalidationStatus.ACCOUNT_NOT_PROVISIONED
+def test_without_exposed_datasets_there_is_nothing_to_invalidate() -> None:
     assert SupersetCacheInvalidator(ENDPOINT, "medicitas_dw", session=FakeSession()) \
         .invalidate("pub-1").status is InvalidationStatus.NO_DATASETS
+
+
+def test_a_rejected_pipeline_account_is_an_error() -> None:
+    """Since Etapa 9 the account is provisioned on every start: a 401 is a misconfiguration, raised so
+    the task is retried and then fails visibly instead of silently skipping the invalidation."""
+    with pytest.raises(RuntimeError, match="rejected the pipeline account"):
+        SupersetCacheInvalidator(ENDPOINT, "medicitas_dw", session=FakeSession(login=401)).invalidate("pub-1")
 
 
 def test_a_superset_failure_is_raised_so_the_task_is_retried() -> None:

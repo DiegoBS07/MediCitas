@@ -66,6 +66,16 @@ class ThriftSqlRunner:
         finally:
             cursor.close()
 
+    def query(self, statement: str) -> tuple[list[str], list[tuple[Any, ...]]]:
+        """Column names and rows of a query (indicators, step 9.1)."""
+        cursor = self._cursor()
+        try:
+            cursor.execute(statement)
+            columns = [column[0].split(".")[-1] for column in cursor.description or []]
+            return columns, [tuple(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
     def close(self) -> None:
         if self._connection is not None:
             self._connection.close()
