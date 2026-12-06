@@ -101,7 +101,7 @@ class Scenario:
 def test_a_correct_publication_passes_and_its_partitions_balance(spark: SparkSession, dimensions) -> None:  # noqa: ANN001
     """Preparation: appointment 3 moves from October to November and 4 is new in December.
     Expected: valid; October 2 - 1 out + 0 in = 1, November 1 - 0 + 1 = 2, December 0 + 1 = 1.
-    Requirement: step 7.1 (nuevo = previo − salientes + entrantes)."""
+    Requirement: publication check (nuevo = previo − salientes + entrantes)."""
     scenario = Scenario(spark, dimensions)
 
     result = scenario.check(dimensions)
@@ -144,7 +144,7 @@ def test_the_gate_must_have_exactly_one_known_row(spark: SparkSession, dimension
 
 @pytest.mark.e2("E2-9")
 def test_load_status_has_one_row_per_real_clinic(spark: SparkSession) -> None:
-    """Inferred and unknown clinics never appear as "last load" rows (D06.6, D09.2)."""
+    """Inferred and unknown clinics never appear as "last load" rows."""
     clinics = build_dim_clinic(spark, empty(spark, DIM_CLINIC), staged(spark, Source.CLINICS, [clinic()]), [BATCH_1],
                                spark.createDataFrame([(CLINIC_PA,)], "tenant_id string"))
 

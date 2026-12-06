@@ -79,7 +79,7 @@ def test_publish_swaps_every_entry_with_the_gate_closed_and_completes(tmp_path: 
     """Preparation: a VALIDATED publication with a dimension, an existing and a new partition and a
     meta table. Expected: the gate is locked before the first swap and opened after the journal is
     COMPLETED; the existing partition moves (SET LOCATION), the new one is added; touched tables are
-    refreshed. Requirement: E2-8 (registro de particiones pendientes y completadas), D05.2."""
+    refreshed. Requirement: E2-8 (registro de particiones pendientes y completadas)."""
     world = World(tmp_path, PublicationStatus.VALIDATED)
 
     result = world.publish()
@@ -116,7 +116,7 @@ def test_failure_after_k_swaps_keeps_the_gate_closed_until_recovery_rolls_forwar
     """Preparation: publish fails after 2 of 4 swaps (publish.after_k_swaps:2). Expected: the gate stays
     LOCKED, the journal is SWAPPING with 2 SWAPPED and 2 PENDING entries; recover finishes the PENDING
     swaps (never redoes the others), completes and opens the gate; a second recover does nothing.
-    Requirement: CA4 (publicación interrumpida, sin resultados parciales), D05.2 (roll forward)."""
+    Requirement: CA4 (publicación interrumpida, sin resultados parciales; roll forward)."""
     world = World(tmp_path, PublicationStatus.VALIDATED, fault="publish.after_k_swaps:2")
 
     with pytest.raises(InjectedFault):
@@ -153,7 +153,7 @@ def test_a_publication_that_never_validated_is_rolled_back_exactly(tmp_path: Pat
     """Preparation: a STAGED publication with two entries already swapped (a dimension and a new
     partition). Expected: recover puts the dimension back at its old location, drops the partition it
     had added, marks every entry and the publication ROLLED_BACK and opens the gate; the catalog is
-    exactly as before. Requirement: D05.2 (roll back when it did not reach VALIDATED), CA4."""
+    exactly as before. Requirement: CA4 (roll back when it did not reach VALIDATED)."""
     world = World(tmp_path, PublicationStatus.STAGED)
     entries = world.journal.entries(PID)
     for entry in (entries[0], entries[2]):

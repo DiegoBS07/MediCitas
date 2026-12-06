@@ -214,7 +214,7 @@ def test_simultaneous_triggers_run_one_after_the_other_and_a_period_is_reprocess
     of every published month. Expected: the second run waits (max_active_runs=1) and starts after the
     first ends, both succeed and the lease is never held twice; the reprocess (no extraction, no code
     change) completes a publication with mode reprocess and leaves the same appointments visible.
-    Requirement: E2-6 (concurrencia, reproceso de un periodo sin editar el código), D06.4, P1, CA3."""
+    Requirement: E2-6 (concurrencia, reproceso de un periodo sin editar el código), CA3."""
     first, second = _run_id("initial"), _run_id("incremental")
     airflow.trigger(first, {"mode": "initial", "env": "test"})
     airflow.trigger(second, {"mode": "incremental", "env": "test"})

@@ -59,7 +59,7 @@ def test_warehouse_and_meta_ddl_match_the_schemas(spark: SparkSession, analytics
                                                   tmp_path: Path) -> None:
     """Preparation: 00_databases.sql, 20_dw.sql and 21_meta.sql applied to an in-memory catalog.
     Expected: every table has exactly the columns of domain/warehouse.py; only the fact is
-    partitioned (by scheduled_month, D04.4); dimensions and meta tables start at an empty
+    partitioned (by scheduled_month); dimensions and meta tables start at an empty
     pub=initial directory and the fact at its table root (contract C2)."""
     ddl = analytics_plane_root / "sql" / "ddl"
     _apply_ddl(spark, [ddl / "00_databases.sql", ddl / "20_dw.sql", ddl / "21_meta.sql"], tmp_path)
@@ -84,8 +84,8 @@ def test_exposed_views_carry_the_labels_and_the_tenant(spark: SparkSession, anal
                                                        tmp_path: Path) -> None:
     """Preparation: 00, 01, 20, 21 and 30_views.sql applied to an in-memory catalog. Expected: the three
     views of contract C8 exist; v_appointment_analytics has the fact's measures and flags plus the
-    labels of C8; every view keeps tenant_id for the Superset RLS (D09.2); the view text checks the
-    gate twice (join condition and scalar subquery, developers' decision, Etapa 7)."""
+    labels of C8; every view keeps tenant_id for the Superset RLS; the view text checks the
+    gate twice (join condition and scalar subquery)."""
     ddl = analytics_plane_root / "sql" / "ddl"
     _apply_ddl(spark, [ddl / name for name in ("00_databases.sql", "01_gate.sql", "20_dw.sql", "21_meta.sql",
                                                "30_views.sql")], tmp_path)
@@ -105,7 +105,7 @@ def test_exposed_views_carry_the_labels_and_the_tenant(spark: SparkSession, anal
 
 @pytest.mark.e2("E2-10")
 def test_no_warehouse_column_is_a_forbidden_field() -> None:
-    """E2-10 / D09.1: the warehouse carries no patient data."""
+    """E2-10: the warehouse carries no patient data."""
     columns = {name for schema in (*WAREHOUSE_SCHEMAS.values(), *META_SCHEMAS.values()) for name in schema.fieldNames()}
 
     assert not {name for name in columns if is_forbidden_field(name)}

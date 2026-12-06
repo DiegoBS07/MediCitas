@@ -69,7 +69,7 @@ def test_without_exposed_datasets_there_is_nothing_to_invalidate() -> None:
 
 
 def test_a_rejected_pipeline_account_is_an_error() -> None:
-    """Since Etapa 9 the account is provisioned on every start: a 401 is a misconfiguration, raised so
+    """The account is provisioned on every Superset start: a 401 is a misconfiguration, raised so
     the task is retried and then fails visibly instead of silently skipping the invalidation."""
     with pytest.raises(RuntimeError, match="rejected the pipeline account"):
         SupersetCacheInvalidator(ENDPOINT, "medicitas_dw", session=FakeSession(login=401)).invalidate("pub-1")

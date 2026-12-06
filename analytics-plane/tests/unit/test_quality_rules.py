@@ -106,7 +106,7 @@ def test_corrupt_line_is_rejected_with_r01_only(classify_appointments) -> None:
 
 def test_record_with_several_problems_keeps_every_reason(classify_appointments) -> None:
     """Preparation: an appointment with a malformed identifier, an unknown status and version 0.
-    Expected: the three rules, in rule order, and the detail of each. Requirement: E2-5, D03.4
+    Expected: the three rules, in rule order, and the detail of each. Requirement: E2-5
     (a record with several problems keeps the list of reasons)."""
     row = _one(classify_appointments(appointment(service_id="x", status="pending", version=0)))
 
@@ -135,7 +135,7 @@ def test_appointment_rule_catalog_is_c9_without_r11() -> None:
     (Source.SPECIALTIES, ["R01", "R02", "R03"]),
 ])
 def test_dimensions_get_the_generic_rules(source: Source, expected: list[str]) -> None:
-    """Developers' decision (Etapa 5): dimension sources get R01, R02, R03, R04 and R07."""
+    """Dimension sources get R01, R02, R03, R04 and R07."""
     assert [rule.rule_id for rule in rules_for(source)] == expected
 
 

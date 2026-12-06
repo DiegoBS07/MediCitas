@@ -36,6 +36,22 @@ def test_every_indicator_renders_to_a_query_with_validated_values_only(indicator
 
 
 @pytest.mark.e2("E2-9")
+@pytest.mark.e2("E2-12")
+@pytest.mark.parametrize("indicator", list(Indicator))
+def test_every_indicator_also_filters_the_partition_column(indicator: Indicator, analytics_plane_root: Path) -> None:
+    """Next to the scheduled_date range, the months of the period bound scheduled_month (the
+    partition column, both the clinic's local date), so the scan is pruned to those partitions."""
+    template = (analytics_plane_root / "sql" / "indicators" / f"{indicator.value}.sql").read_text("utf-8")
+    query = IndicatorQuery.parse(TENANT, "2026-10-15", "2026-12-02", "none")
+
+    sql = query.render(template, "medicitas_dw_test")
+
+    assert "scheduled_date BETWEEN DATE '2026-10-15' AND DATE '2026-12-02'" in sql
+    assert ("scheduled_month BETWEEN date_format(DATE '2026-10-15', 'yyyy-MM') "
+            "AND date_format(DATE '2026-12-02', 'yyyy-MM')") in sql
+
+
+@pytest.mark.e2("E2-9")
 def test_indicator_formulas_are_those_of_section_6_8(analytics_plane_root: Path) -> None:
     """b and c divide with NULLIF (no denominator → NULL, "Sin datos"); c and d leave rescheduled out."""
     text = {indicator: (analytics_plane_root / "sql" / "indicators" / f"{indicator.value}.sql").read_text("utf-8")
@@ -102,7 +118,7 @@ def test_bundle_has_no_secret_and_a_read_only_connection(analytics_plane_root: P
 
 @pytest.mark.e2("E2-9")
 def test_indicators_dashboard_has_its_cards_note_and_native_filters(analytics_plane_root: Path) -> None:
-    """D08.3 with P3: last load, indicators a–d, breakdowns, the "no es tiempo real" / "Sin datos" note,
+    """Last load, indicators a–d, breakdowns, the "no es tiempo real" / "Sin datos" note,
     and native filters clinic, scheduled period, professional, service and specialty."""
     bundle = _bundle(analytics_plane_root)
     dashboard = next(item for name, item in bundle.items() if name.startswith("dashboards/Indicadores"))
@@ -124,7 +140,7 @@ def test_indicators_dashboard_has_its_cards_note_and_native_filters(analytics_pl
 
 @pytest.mark.e2("E2-10")
 def test_operations_dashboard_only_uses_the_pipeline_dataset(analytics_plane_root: Path) -> None:
-    """P2: the second dashboard is built on v_pipeline_operations, which no clinic role can read."""
+    """The second dashboard is built on v_pipeline_operations, which no clinic role can read."""
     bundle = _bundle(analytics_plane_root)
     datasets = {item["uuid"]: name for name, item in bundle.items() if name.startswith("datasets/")}
     operations = [item for name, item in bundle.items() if name.startswith("charts/Corridas")]
@@ -145,7 +161,7 @@ def provision(analytics_plane_root: Path):  # noqa: ANN201
 
 @pytest.mark.e2("E2-10")
 def test_clinic_viewer_has_no_sql_lab_editing_export_or_explore(provision) -> None:  # noqa: ANN001
-    """D09.3: the minimal role reads its dashboard and charts and nothing else."""
+    """The minimal role reads its dashboard and charts and nothing else."""
     granted = set(provision.CLINIC_VIEWER_PERMISSIONS)
 
     assert ("can_read", "Dashboard") in granted and ("can_read", "Chart") in granted

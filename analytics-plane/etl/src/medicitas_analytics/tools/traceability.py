@@ -259,7 +259,7 @@ def _vitest_section(vitest: Sequence[Case], output: Path) -> list[str]:
                      f"{sum(c.outcome in ('failed', 'error') for c in items)} | "
                      f"{sum(c.outcome == 'skipped' for c in items)} |")
     return [*lines, "", "La reproducción del experimento de optimización (segunda parte de CA8) se registra en "
-                       "la Etapa 11 (`docs/analytics/performance-report.md`).", ""]
+                       "el informe de rendimiento (`docs/analytics/performance-report.md`).", ""]
 
 
 def main(argv: Sequence[str] | None = None) -> int:

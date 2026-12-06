@@ -107,7 +107,7 @@ def test_first_observation_opens_one_version_covering_all_history(spark: SparkSe
 def test_specialty_change_closes_the_current_version_at_replicated_at(spark: SparkSession) -> None:
     """Preparation: a published version, then version 2 with another specialty replicated at
     2026-11-01T12:00Z. Expected: the first version keeps its key and ends at that instant; a new
-    current version starts there with its own key; contiguous, without overlap. Requirement: D04.6,
+    current version starts there with its own key; contiguous, without overlap. Requirement:
     section 5, R7."""
     dimension = _after_specialty_change(spark)
     change = "2026-11-01 12:00:00"
@@ -139,7 +139,7 @@ def test_repeating_the_change_does_not_create_a_version(spark: SparkSession) -> 
 def test_name_and_status_are_type_1_over_every_version(spark: SparkSession) -> None:
     """Preparation: after the change, version 3 with the same specialty but another display name and
     status. Expected: no new version; both versions show the new name and status. Requirement:
-    D04.6 (documented hybrid)."""
+    section 5 (documented hybrid: SCD1 for the other attributes)."""
     renamed = _build(spark, _after_specialty_change(spark),
                      [professional(version=3, specialty_id=SPECIALTY_2, display_name="Dra. Renombrada",
                                    status="inactive")])
@@ -199,7 +199,7 @@ def test_rebuilding_from_the_same_inputs_keeps_keys_and_history(spark: SparkSess
 def test_inferred_member_keeps_its_key_when_completed(spark: SparkSession) -> None:
     """Preparation: an appointment references a professional not extracted yet; later the real
     record arrives. Expected: first an inferred current version ("Pendiente") with the definitive
-    key; then the same single version with real attributes and is_inferred false. Requirement: D04.8."""
+    key; then the same single version with real attributes and is_inferred false (inferred member)."""
     inferred = _build(spark, empty(spark, DIM_PROFESSIONAL), [], referenced=[(CLINIC_CR, PROFESSIONAL_2)])
     (pending,) = _versions(inferred, PROFESSIONAL_2)
     assert (pending["display_name"], pending["specialty_name"], pending["is_inferred"]) == \

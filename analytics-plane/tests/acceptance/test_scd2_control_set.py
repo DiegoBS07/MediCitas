@@ -40,7 +40,7 @@ def test_a_specialty_change_closes_one_version_and_opens_another(control_set: Co
 def test_each_appointment_keeps_the_specialty_of_its_creation(control_set: ControlSetState,
                                                               expected: dict[str, Any]) -> None:
     """Expected: appointments created before the change (including a105/a106, whose status changed
-    later) report Medicina general; those created after it report Pediatría (D04.7: version effective
+    later) report Medicina general; those created after it report Pediatría (the version effective
     at the appointment's creation). Requirement: §5 (SCD2), E2-7."""
     published = facts(control_set.config)
     assert {key: published[key]["professional_specialty"] for key in expected["scd2"]["associations"]} \

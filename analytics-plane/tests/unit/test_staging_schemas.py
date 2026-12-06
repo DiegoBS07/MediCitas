@@ -77,7 +77,7 @@ def test_stage_ddl_matches_the_staging_schemas(spark: SparkSession, analytics_pl
 
 @pytest.mark.e2("E2-10")
 def test_no_staging_or_quarantine_column_is_a_forbidden_field() -> None:
-    """E2-10 / D09.1: the staging layer only carries contract fields, never patient data."""
+    """E2-10: the staging layer only carries contract fields, never patient data."""
     columns = {name for schema in (*STAGING_SCHEMAS.values(), QUARANTINE_SCHEMA) for name in schema.fieldNames()}
 
     assert not {name for name in columns if is_forbidden_field(name)}

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from conftest import ControlSetState
 from warehouse_support import assert_ok, run_python_job
 
 from medicitas_analytics.domain.indicators import Indicator, IndicatorQuery
+from medicitas_analytics.infrastructure.catalog import ThriftSqlRunner
 from medicitas_analytics.jobs.run_indicator import DEFAULT_SQL_DIR, run_indicator
 
 pytestmark = [pytest.mark.slow, pytest.mark.ca("CA6"), pytest.mark.e2("E2-9")]
@@ -87,7 +89,7 @@ def test_rates_and_lead_time_match_the_hand_derivation(
 def test_an_empty_period_returns_no_data_for_every_indicator(control_set: ControlSetState,
                                                               expected: dict[str, Any]) -> None:
     """Preparation: November 2026 has no scheduled appointment in any clinic. Expected: the four
-    queries return no rows (the dashboard shows "Sin datos", D08.2). Requirement: E2-9, CA6."""
+    queries return no rows (the dashboard shows "Sin datos"). Requirement: E2-9, CA6."""
     for clinic in expected["clinics"].values():
         for indicator in Indicator:
             assert _query(control_set, indicator, clinic["tenant_id"], expected["empty_period"], "none") == []
@@ -104,3 +106,28 @@ def test_the_command_line_entry_point_reports_the_null_denominator(control_set: 
     assert_ok(result)
     rows = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{\"desglose\"")]
     assert rows == [{"desglose": "Todas", "ausentes": 0, "denominador": 0, "tasa_ausentismo": None}]
+
+
+@pytest.mark.e2("E2-12")
+@pytest.mark.parametrize("indicator", list(Indicator))
+def test_indicator_queries_read_only_the_partitions_of_the_period(control_set: ControlSetState,
+                                                                  expected: dict[str, Any],
+                                                                  indicator: Indicator) -> None:
+    """Preparation: the control set published in the test space; each indicator query rendered for the
+    control period and explained on the Spark Thrift Server. Expected: the scan of fact_appointment
+    carries PartitionFilters on scheduled_month (the redundant month predicate of every indicator query), so Spark
+    lists only the partitions of the period instead of the whole table. Requirement: E2-12, CA6."""
+    clinic = expected["clinics"]["control-norte"]
+    query = IndicatorQuery.parse(clinic["tenant_id"], expected["period"]["from"], expected["period"]["to"], "none")
+    statement = query.render((SQL_DIR / f"{indicator.value}.sql").read_text("utf-8"),
+                             control_set.config.space.warehouse_database)
+    with ThriftSqlRunner(control_set.config.require_thrift()) as runner:
+        _, rows = runner.query(f"EXPLAIN FORMATTED {statement}")
+    plan = "\n".join(str(row[0]) for row in rows)
+
+    # The node details follow the plan tree, one block per node: "(n) Scan parquet <table>" then its fields.
+    fact_scan = next(block.strip() for block in plan.split("\n\n")
+                     if re.match(r"\(\d+\) Scan parquet \S*fact_appointment", block.strip()))
+    partition_filters = next(line for line in fact_scan.splitlines() if line.startswith("PartitionFilters:"))
+    assert "scheduled_month" in partition_filters, fact_scan
+    assert "CatalogFileIndex" not in fact_scan, fact_scan  # the whole table is never listed

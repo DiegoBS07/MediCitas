@@ -75,7 +75,7 @@ def _plan(spark: SparkSession, rows: Sequence[dict[str, Any]], published: DataFr
 
 
 def _publish(plan: FactPlan, published: DataFrame) -> DataFrame:
-    """The fact after Etapa 7 swaps the planned partitions in."""
+    """The fact after the publication swaps the planned partitions in."""
     kept = published.where(~F.col("scheduled_month").isin(*plan.months)) if plan.months else published
     result = kept.unionByName(plan.rows).localCheckpoint()
     plan.release()
@@ -223,7 +223,7 @@ def test_an_appointment_that_changes_month_leaves_its_old_partition(
         spark: SparkSession, professionals: DataFrame) -> None:
     """Preparation: appointment 3 (October) is moved to November in version 2. Expected: both
     partitions rebuilt; October no longer has it, November does; still one fact. Requirement: E2-8
-    (si un registro cambia de partición se consideran la anterior y la nueva), D05.1."""
+    (si un registro cambia de partición se consideran la anterior y la nueva)."""
     published = _insert_two_months(spark, professionals)
 
     plan = _plan(spark, [appointment(3, batch_id=BATCH_2, version=2, starts="2026-11-20T16:00:00+00:00")],
@@ -261,7 +261,7 @@ def test_a_published_origin_is_relinked_when_its_new_appointment_arrives_later(
         spark: SparkSession, professionals: DataFrame) -> None:
     """Preparation: appointment 3 (October) was published already rescheduled; the appointment created
     from it (5, November) arrives in a later batch without 3. Expected: 3's partition is rebuilt too,
-    3 now points to 5 and keeps its applied_version and source batch. Requirement: E2-8, step 6.4.3."""
+    3 now points to 5 and keeps its applied_version and source batch. Requirement: E2-8."""
     published = _publish(_plan(spark, [appointment(3, version=2, status="rescheduled",
                                                    starts="2026-10-25T16:00:00+00:00")],
                                empty(spark, FACT_APPOINTMENT), professionals), empty(spark, FACT_APPOINTMENT))
@@ -302,7 +302,7 @@ def test_each_fact_keeps_the_professional_version_valid_at_its_creation(
     created before the change and 2 after it; then 1 is attended (version 2). Expected: 1 → first
     version, 2 → second version; the status update does not move 1 to the current version.
     Requirement: section 5 (asociación histórica por el instante de negocio; actualizar el estado no
-    la mueve), D04.7, R7."""
+    la mueve), R7."""
     published = _publish(_plan(spark, [
         appointment(1, starts="2026-11-20T15:00:00+00:00", created="2026-10-20T10:00:00+00:00"),
         appointment(2, starts="2026-11-21T15:00:00+00:00", created="2026-11-10T10:00:00+00:00"),
@@ -324,7 +324,7 @@ def test_each_fact_keeps_the_professional_version_valid_at_its_creation(
 @pytest.mark.e2("E2-7")
 def test_unresolvable_references_use_the_unknown_member(spark: SparkSession, professionals: DataFrame) -> None:
     """A professional absent from the dimension and a creation date outside dim_date resolve to -2
-    (the build normally infers the professional first; -2 is the last resort, D04.8)."""
+    (the build normally infers the professional first; -2 is the last resort)."""
     plan = _plan(spark, [appointment(1, professional_id=PROFESSIONAL_2, created="2019-06-01T10:00:00+00:00")],
                  empty(spark, FACT_APPOINTMENT), professionals)
 
@@ -359,7 +359,7 @@ def test_planned_rows_pass_uniqueness_and_foreign_key_checks(spark: SparkSession
 @pytest.mark.e2("E2-8")
 def test_reprocess_rebuilds_a_period_with_the_latest_global_versions(
         spark: SparkSession, professionals: DataFrame) -> None:
-    """Precision P1: mode=reprocess rebuilds whole months from every staged batch, without editing
+    """mode=reprocess rebuilds whole months from every staged batch, without editing
     code. Preparation: October (1 cancelled at version 2, 3) and November (2) published from two batches.
     Expected for the period 2026-10: only October is rebuilt, every October appointment is rewritten
     (updated) with its latest version (1 stays cancelled: the older version 1 never wins), November is

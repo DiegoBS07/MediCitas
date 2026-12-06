@@ -65,8 +65,8 @@ def test_gc_keeps_referenced_unfinished_and_recent_completed_directories(tmp_pat
     """Expected for dim_clinic with keep=3: kept the current (5), the in-progress publication (6) and
     the old location its entry may restore (5), the last three completed (2, 3, 5) and pub=initial;
     deleted the oldest completed (1), the rolled-back one (4) and the orphan. The October partition
-    keeps both of its directories (only two completed). Requirement: D05.4 (nunca borra directorios
-    referenciados)."""
+    keeps both of its directories (only two completed). Requirement: nunca borra directorios
+    referenciados."""
     lake, catalog, journal, clinic, october = _setup(tmp_path)
 
     result = CollectPublications(lake, catalog, journal, keep=3).run()

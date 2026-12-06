@@ -111,7 +111,7 @@ def test_initial_batch_is_staged_and_reconciles_through_thrift(
     quarantine_records the rejected ones, each dimension one row per source record; the second run
     rewrites the same single file per partition with the same counts and does not double the
     metrics. Requirement: E2-5 (explicit schema, validation, quarantine with reason, explained
-    differences), CA5; step 5.6 (idempotent re-staging)."""
+    differences), CA5 (idempotent re-staging)."""
     batch_id = extract_and_validate(extractor, validator, ExtractionMode.INITIAL)
     manifest = control.get_batch(batch_id).record_counts
 
@@ -159,7 +159,7 @@ def test_fault_after_write_leaves_the_batch_pending_and_the_retry_stages_it(
 ) -> None:
     """Preparation: staging with fault point stage.after_write (contract C12). Expected: exit code 1,
     the batch stays PENDING (its partitions written, not a finished result) and no run_metrics row;
-    the retry stages it with the same counts as a clean run. Requirement: step 5.6, D10.5."""
+    the retry stages it with the same counts as a clean run. Requirement: CA4 (recoverable failure)."""
     batch_id = extract_and_validate(extractor, validator, ExtractionMode.INITIAL)
 
     faulty = _run_stage_job("--run-id", "it-stage-fault", "--fault-point", "stage.after_write")

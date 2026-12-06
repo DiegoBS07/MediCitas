@@ -49,8 +49,7 @@ def _outcomes(staging: AppointmentStaging, raw: DataFrame) -> dict[str, str]:
 def test_evening_appointment_in_costa_rica_falls_on_its_local_day(staging: AppointmentStaging, raw_frame) -> None:
     """Preparation: an appointment at 19:00 in Costa Rica (01:00 UTC of the next day), created at
     22:30 local (04:30 UTC next day). Expected: UTC instants unchanged, local start 19:00, local date
-    keys on the Costa Rica day and month. Requirement: E2-5 (dates and time zones normalized),
-    D03.5."""
+    keys on the Costa Rica day and month. Requirement: E2-5 (dates and time zones normalized)."""
     raw = raw_frame(Source.APPOINTMENTS, [appointment(
         starts_at="2026-10-22T01:00:00+00:00", ends_at="2026-10-22T01:30:00+00:00",
         created_at="2026-10-15T04:30:00+00:00")])
@@ -66,7 +65,7 @@ def test_evening_appointment_in_costa_rica_falls_on_its_local_day(staging: Appoi
 
 def test_local_month_is_the_partition_month_across_a_month_boundary(staging: AppointmentStaging, raw_frame) -> None:
     """Preparation: 2026-11-01 01:30 UTC is still October 31 in Costa Rica. Expected: local month
-    2026-10 (the fact partition, D04.4), not the UTC month."""
+    2026-10 (the fact partition), not the UTC month."""
     raw = raw_frame(Source.APPOINTMENTS, [appointment(
         starts_at="2026-11-01T01:30:00+00:00", ends_at="2026-11-01T02:00:00+00:00")])
 
@@ -119,7 +118,7 @@ def test_clinic_zone_comes_from_the_batch_then_from_the_warehouse(spark: SparkSe
 # -- scope (D03.6) ---------------------------------------------------------------------------------
 def test_held_is_deferred_and_released_is_out_of_scope(staging: AppointmentStaging, raw_frame) -> None:
     """Preparation: valid held, released and booked appointments. Expected: only the booked one is
-    staged; held is deferred and released out of scope (counted, not rejected). Requirement: D03.6."""
+    staged; held is deferred and released out of scope (counted, not rejected)."""
     raw = raw_frame(Source.APPOINTMENTS, [appointment(1, status="held"), appointment(2, status="released"),
                                           appointment(3)])
 
@@ -141,7 +140,7 @@ def test_invalid_held_record_is_rejected_not_deferred(staging: AppointmentStagin
 def test_highest_version_wins_and_the_rest_are_duplicates(staging: AppointmentStaging, raw_frame) -> None:
     """Preparation: one appointment as version 1, version 2 and an exact copy of version 2 in the
     same batch, in shuffled order. Expected: version 2 staged once; the other two DUPLICATE.
-    Requirement: E2-5 (deduplication), D03.3, CA3 precondition."""
+    Requirement: E2-5 (deduplication), CA3 precondition."""
     v1 = appointment(1, version=1)
     v2 = appointment(1, version=2, status="cancelled", cancelled_at="2026-10-20T10:00:00+00:00")
     raw = raw_frame(Source.APPOINTMENTS, [v2, v1, dict(v2)])

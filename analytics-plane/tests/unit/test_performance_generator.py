@@ -63,7 +63,7 @@ def test_batches_are_laid_out_with_a_complete_perf_manifest(generated: tuple[Pat
 
 def test_the_same_seed_gives_the_same_records(spark: SparkSession, generated: tuple[Path, list[BatchManifest]],
                                               tmp_path: Path) -> None:
-    """Reproducible by seed (D10.4): a second generation has the same records in every file."""
+    """Reproducible by seed: a second generation has the same records in every file."""
     target, manifests = generated
     again = tmp_path / "again"
     generate(spark, PROFILE, again, CREATED_AT)

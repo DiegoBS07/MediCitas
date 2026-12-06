@@ -148,7 +148,7 @@ def test_failure_after_k_swaps_blocks_queries_until_recovery_completes_it(
     validator: ValidateRawBatch, scheduler_extractor: psycopg.Connection, scheduler_runtime: psycopg.Connection,
 ) -> None:
     """Preparation: the initial batch is published; then a booked future appointment is really
-    cancelled (developers' decision, Etapa 4) and the incremental batch is prepared; publish fails after
+    cancelled and the incremental batch is prepared; publish fails after
     3 swaps (publish.after_k_swaps:3). Expected: exit 1; every exposed view fails with the gate's
     message (no partial data); the journal is SWAPPING. After recover: COMPLETED, gate open, every
     previously published appointment is still there, the cancelled one is cancelled and no other
@@ -198,7 +198,7 @@ def test_failure_before_unlock_keeps_the_gate_closed_until_recovery(
 ) -> None:
     """Preparation: the initial publication fails after every swap, before unlocking
     (publish.before_unlock). Expected: the views fail with the gate's message although everything is
-    swapped; recover completes it and opens the gate. Requirement: CA4, D05.3."""
+    swapped; recover completes it and opens the gate. Requirement: CA4 (roll forward of a publication interrupted before unlocking)."""
     extract_and_validate(extractor, validator, ExtractionMode.INITIAL)
     _prepare("it-pub-unlock")
 
@@ -220,7 +220,7 @@ def test_a_publication_interrupted_before_validation_is_rolled_back_exactly(
     """Preparation: the initial batch is published; an incremental batch is staged and built (its
     publication STAGED), then the run stops before validation. Expected: recover rolls it back: the
     publication is ROLLED_BACK, every catalog location is exactly the published one, the view returns
-    the same rows and the batch stays STAGED for the next run. Requirement: CA4, D05.2 (roll back)."""
+    the same rows and the batch stays STAGED for the next run. Requirement: CA4 (roll back)."""
     _publish_initial(extractor, validator)
     locations, appointments = _locations(catalog), _appointments()
     batch_id = extract_and_validate(extractor, validator, ExtractionMode.INCREMENTAL)

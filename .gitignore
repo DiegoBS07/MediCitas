@@ -59,3 +59,6 @@ __pycache__/
 spark-warehouse/
 metastore_db/
 derby.log
+
+# Local walkthrough scripts for recording the demo video (not part of the deliverable).
+scripts-video/

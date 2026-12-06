@@ -68,7 +68,7 @@ def test_surrogate_keys_are_deterministic_and_typed(spark: SparkSession) -> None
 # -- static dimensions --------------------------------------------------------------------------------
 def test_dim_date_covers_the_range_with_spanish_labels(spark: SparkSession) -> None:
     """2020-01-01..2035-12-31 (5844 days) plus -1 and -2; ISO day of week, weekend and Spanish
-    names. Requirement: C7, D04.2 (date with roles)."""
+    names. Requirement: C7 (date with roles)."""
     dates = build_dim_date(spark)
 
     assert dates.count() == 5844 + 2
@@ -150,7 +150,7 @@ def _by_service(dimension: DataFrame) -> dict[str, dict[str, Any]]:
 def test_dim_service_denormalizes_the_specialty_name(spark: SparkSession) -> None:
     """Preparation: two services; one specialty is in the batch's catalog, the other is not known
     anywhere. Expected: the catalog name, "Pendiente" for the unknown one. Then a batch without
-    specialties keeps the published names. Requirement: D04.2, D04.8."""
+    specialties keeps the published names."""
     first = _services(spark, empty(spark, DIM_SERVICE),
                       [service(), service(service_id=SERVICE_2, specialty_id=SPECIALTY_2, name="Vacunas")],
                       [specialty()]).persist()
@@ -218,7 +218,7 @@ def test_validation_accepts_a_contiguous_history(spark: SparkSession) -> None:
 
 
 def test_validation_detects_a_hash_collision(spark: SparkSession) -> None:
-    """Two business keys with the same surrogate key abort the publication (D04.3)."""
+    """Two business keys with the same surrogate key abort the publication."""
     collided = spark.createDataFrame([(7, CLINIC_CR, "x"), (7, CLINIC_CR, "y")],
                                      "service_key bigint, tenant_id string, service_id string")
 

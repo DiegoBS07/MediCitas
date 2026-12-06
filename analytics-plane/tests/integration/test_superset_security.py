@@ -125,7 +125,7 @@ def test_chart_data_returns_only_the_own_clinic_even_with_manipulated_filters(
 def test_a_cached_result_is_never_served_to_another_clinic(clinics: dict[str, Account],
                                                          datasets: dict[str, int]) -> None:
     """The same chart query by two clinic accounts gives two different, correct results; the second
-    identical query of one account comes from the cache. Requirement: CA7 (caché), D08.4."""
+    identical query of one account comes from the cache. Requirement: CA7 (caché)."""
     body = (datasets["v_appointment_analytics"], ["clinic_name"], ["citas", "tasa_ausentismo"])
     (first_tenant, first), (second_tenant, second) = list(clinics.items())[:2]
 
@@ -145,7 +145,7 @@ def test_a_cached_result_is_never_served_to_another_clinic(clinics: dict[str, Ac
 def test_clinic_accounts_cannot_use_sql_lab_edit_export_or_open_other_data(
     clinics: dict[str, Account], datasets: dict[str, int],
 ) -> None:
-    """D09.3 and P2: SQL Lab, editing a dataset or a chart, CSV export, the pipeline dataset, the
+    """SQL Lab, editing a dataset or a chart, CSV export, the pipeline dataset, the
     dataset list and the operations dashboard are denied to a clinic account."""
     account = next(iter(clinics.values()))
     chart_id = account.call("GET", "/api/v1/dashboard/indicadores-citas/charts").json()["result"][0]["id"]
@@ -182,7 +182,7 @@ def test_while_the_gate_is_locked_charts_fail_and_the_error_is_not_cached(
 ) -> None:
     """Preparation: the main gate is locked as during a publication. Expected: a clinic's chart query
     fails with the gate's message; once unlocked the same query answers fresh (not cached) and
-    correctly. Requirement: E2-8/E2-9 (no resultados parciales), D08.4 (el error no se cachea)."""
+    correctly. Requirement: E2-8/E2-9 (no resultados parciales); the error is not cached."""
     account = next(iter(clinics.values()))
     marker = uuid.uuid4().hex  # a query never asked before: no earlier cache entry can answer it
     query = (datasets["v_appointment_analytics"], ["status_label_es"], ["citas"])
@@ -204,7 +204,7 @@ def test_while_the_gate_is_locked_charts_fail_and_the_error_is_not_cached(
 def test_dashboard_metrics_equal_the_versioned_indicator_queries(clinics: dict[str, Account],
                                                                  datasets: dict[str, int]) -> None:
     """The four Superset metrics and sql/indicators compute the same values for a clinic (one
-    definition of each indicator, D08.1)."""
+    definition of each indicator)."""
     tenant, account = next(iter(clinics.items()))
     config = AnalyticsConfig.from_environment(space=ExecutionSpace.MAIN.value)
     query = IndicatorQuery.parse(tenant, "2020-01-01", "2035-12-31")
@@ -225,7 +225,7 @@ def test_dashboard_metrics_equal_the_versioned_indicator_queries(clinics: dict[s
 @pytest.mark.ca("CA6")
 def test_the_pipeline_invalidation_makes_charts_compute_again(clinics: dict[str, Account],
                                                                datasets: dict[str, int]) -> None:
-    """After a publication the pipeline updates every exposed dataset (developers' decision, Etapa 0):
+    """After a publication the pipeline updates every exposed dataset:
     a chart query cached before is computed again (new cache key) and then cached again."""
     account = next(iter(clinics.values()))
     body = (datasets["v_load_status"], ["clinic_name", "publication_id"], [])
@@ -250,7 +250,7 @@ def test_after_a_batch_the_last_load_card_and_the_charts_show_the_new_publicatio
     """Preparation: a clinic account has the last-load card cached; an incremental DAG run publishes a
     new batch in main (it ends with invalidate_superset_cache). Expected: without forcing, the card
     shows the new publication and its time, freshly computed. Requirement: E2-9 (mostrar cuándo se
-    actualizó), D08.4 (invalidación tras publicar)."""
+    actualizó; invalidación tras publicar)."""
     import time
 
     tenant, account = next(iter(clinics.items()))

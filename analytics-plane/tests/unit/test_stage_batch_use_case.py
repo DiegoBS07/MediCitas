@@ -131,7 +131,7 @@ def test_batch_is_staged_and_its_counts_recorded(doubles) -> None:
 
 def test_fault_after_write_leaves_the_batch_pending(doubles) -> None:
     """Preparation: fault point stage.after_write. Expected: the partitions are written but the batch
-    stays PENDING (never STAGED) and no metrics are recorded; the next run rewrites them (step 5.6)."""
+    stays PENDING (never STAGED) and no metrics are recorded; the next run rewrites them."""
     faults = ConfiguredFaultInjector(FaultSetting.parse("stage.after_write"), ExecutionSpace.TEST)
     use_case, control, metrics, store = doubles([_batch(FIRST, 1)], {FIRST: _records(appointment(1))}, faults)
 

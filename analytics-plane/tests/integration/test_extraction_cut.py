@@ -65,7 +65,7 @@ def test_cancellation_of_an_existing_appointment_appears_in_the_next_batch(
     scheduler_extractor: psycopg.Connection, scheduler_runtime: psycopg.Connection,
 ) -> None:
     """Preparation: batch k (initial); then a booked future appointment is really cancelled by the
-    clinic administrator (developers' decision, Etapa 4); then batch k+1 (incremental).
+    clinic administrator; then batch k+1 (incremental).
     Expected: k has it booked; k+1 has it cancelled with cancelled_at and version + 1, and without
     the free-text reason or the actor (C4). Requirement: E2-2 (modified rows are detected), CA4."""
     row = scheduler_extractor.execute(
@@ -107,7 +107,7 @@ def test_overlap_is_reread_without_loss(
     one updates an appointment and commits; batch k (initial) runs; the old transaction ends; batch
     k+1 (incremental) runs. Expected: the committed change is in k, and since its change_xid is
     >= the checkpoint it is read again in k+1 with the same version (overlap, deduplicated later by
-    version, D03.3): nothing between the two snapshots is lost. Requirement: E2-2, CA4."""
+    version): nothing between the two snapshots is lost. Requirement: E2-2, CA4."""
     appointment_id, tenant_id, version = _any_appointment(scheduler_extractor, offset=1)
     older = scheduler_runtime_factory()
     writer = scheduler_runtime_factory()

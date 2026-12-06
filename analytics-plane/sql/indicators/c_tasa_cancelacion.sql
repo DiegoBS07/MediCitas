@@ -10,5 +10,6 @@ SELECT
 FROM :warehouse.v_appointment_analytics
 WHERE tenant_id = :tenant_id
   AND scheduled_date BETWEEN :period_from AND :period_to
+  AND scheduled_month BETWEEN date_format(:period_from, 'yyyy-MM') AND date_format(:period_to, 'yyyy-MM')
 GROUP BY :breakdown
 ORDER BY desglose

@@ -167,7 +167,10 @@ def medicitas_olap_pipeline() -> None:
         return scope
 
     stage = PipelineJobOperator(task_id="spark_stage_batch", job="stage_batch",
-                                args=["--env", ENV, "--run-id", RUN, "--dag-run-id", RUN, FAULT % "stage"],
+                                # --mode: the staging task opens the run's row in run_metrics; without it a
+                                # reprocess (no new batches) would be recorded with mode "none".
+                                args=["--env", ENV, "--run-id", RUN, "--dag-run-id", RUN,
+                                      "--mode", "{{ params.mode | shell }}", FAULT % "stage"],
                                 trigger_rule=TriggerRule.NONE_FAILED_MIN_ONE_SUCCESS)
     dimensions = PipelineJobOperator(
         task_id="spark_build_dimensions", job="build_dimensions",

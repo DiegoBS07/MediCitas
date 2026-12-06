@@ -886,6 +886,9 @@ services:
     volumes:
       - lakehouse:/opt/medicitas/lake
       - ./analytics-plane:/opt/medicitas/analytics-plane:ro
+      # Etapa 11 (step 11.4): raw results of the measured optimization, written by
+      # `python -m benchmarks.partition_pruning` to metrics/results/olap-partition-pruning.json.
+      - ./metrics/results:/opt/medicitas/metrics/results
     group_add:
       - *lake-gid
     networks:

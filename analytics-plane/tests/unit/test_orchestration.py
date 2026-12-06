@@ -45,7 +45,7 @@ def test_inconsistent_parameters_never_start_a_run(raw: dict, message: str) -> N
 
 
 def test_reprocess_period_expands_to_its_scheduled_months() -> None:
-    """Precision P1: a period is reprocessed without editing code."""
+    """A period is reprocessed without editing code."""
     params = PipelineParams.parse({"mode": "reprocess", "period_from": "2026-11", "period_to": "2027-02"})
 
     assert params.rebuild_months == ("2026-11", "2026-12", "2027-01", "2027-02")
@@ -62,7 +62,7 @@ def test_fault_points_go_only_to_their_own_jobs() -> None:
 @pytest.mark.parametrize("code, outcome", [(0, None), (1, TaskFailure.RETRY), (137, TaskFailure.RETRY),
                                            (2, TaskFailure.FAIL), (3, TaskFailure.FAIL)])
 def test_exit_codes_decide_retry_or_immediate_failure(code: int, outcome: TaskFailure | None) -> None:
-    """Step 8.4: data/state/configuration errors are not retried; anything else is (D06.5)."""
+    """Data, state and configuration errors are not retried; anything else is."""
     assert task_failure(code) is outcome
 
 
@@ -96,7 +96,7 @@ def dag(analytics_plane_root: Path):  # noqa: ANN201
 
 
 def test_dag_schedule_concurrency_and_retries(dag) -> None:  # noqa: ANN001
-    """D06.4, D06.5, D06.7: hourly, no catch-up, paused on creation, one active run, retries with
+    """Hourly, no catch-up, paused on creation, one active run, retries with
     exponential backoff."""
     assert dag.timetable.expression == "0 * * * *"  # cron of D06.7
     assert (dag.catchup, dag.max_active_runs, dag.is_paused_upon_creation) == (False, 1, True)
@@ -106,7 +106,7 @@ def test_dag_schedule_concurrency_and_retries(dag) -> None:  # noqa: ANN001
 
 
 def test_dag_phases_follow_the_designed_order(dag) -> None:  # noqa: ANN001
-    """Step 8.2: one task per phase, in order, with a branch per mode."""
+    """One task per phase, in order, with a branch per mode."""
     for upstream, downstream in zip(EXPECTED_ORDER, EXPECTED_ORDER[1:]):
         if upstream == "choose_input":
             continue
@@ -120,10 +120,17 @@ def test_dag_phases_follow_the_designed_order(dag) -> None:  # noqa: ANN001
 
 
 def test_jobs_get_the_lease_owner_and_first_try_fault_points(dag) -> None:  # noqa: ANN001
-    """Step 8.4: every job knows its run (lease); a fault point only reaches its jobs on try 1."""
+    """Every job knows its run (lease); a fault point only reaches its jobs on try 1."""
     stage = dag.get_task("spark_stage_batch")
     assert stage.env["MEDICITAS_LEASE_OWNER"] == "{{ run_id }}"
     assert "ti.try_number == 1" in stage.bash_command and "startswith('stage.')" in stage.bash_command
     facts = dag.get_task("spark_build_facts").bash_command
     assert "--rebuild-months=" in facts and "--rebuild-batches=" in facts
     assert "--step swap" in dag.get_task("spark_publish").bash_command
+
+
+@pytest.mark.parametrize("task_id", ["spark_stage_batch", "spark_build_dimensions"])
+def test_jobs_that_open_the_run_record_the_mode_of_the_run(dag, task_id: str) -> None:  # noqa: ANN001
+    """The first job to write a run's row in run_metrics records the DAG's mode: a reprocess has no new
+    batches, so the mode cannot be derived from them (it was recorded as "none")."""
+    assert "--mode {{ params.mode | shell }}" in dag.get_task(task_id).bash_command

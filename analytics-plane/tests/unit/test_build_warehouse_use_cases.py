@@ -226,7 +226,7 @@ def test_dimensions_open_a_publication_with_one_pending_entry_per_table(spark: S
     """Preparation: one STAGED batch, empty warehouse. Expected: a new PLANNED publication with the
     batch; the five dimensions written (static ones because they are not published yet), each with a
     PENDING entry from its current location to its pub=<id> directory; the inferred professional
-    referenced by appointment 2 counted in run_metrics. Requirement: D05.2 (registro de pendientes)."""
+    referenced by appointment 2 counted in run_metrics. Requirement: E2-8 (registro de pendientes)."""
     doubles = Doubles(spark)
 
     result = doubles.dimensions().run("run-1", dag_run_id="dag-1")
@@ -287,7 +287,7 @@ def test_facts_stage_the_affected_partitions_and_mark_the_publication_staged(spa
     """Preparation: dimensions built; the batch has appointments in October and November; October
     already exists in the catalog. Expected: one PENDING entry per month (old_location of October,
     NULL for the new November), publication STAGED, counters in run_metrics, R11 file replaced for
-    the batch (0 rows). Requirement: E2-8, D05.1, D05.2."""
+    the batch (0 rows). Requirement: E2-8."""
     doubles = Doubles(spark)
     pid = doubles.dimensions().run("run-1").publication_id
     old_october = f"{LAKE}/fact_appointment/scheduled_month=2026-10/pub=pub-20261101T000000Z-00000000"

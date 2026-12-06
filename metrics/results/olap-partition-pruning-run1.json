@@ -1,0 +1,2257 @@
+{
+  "experiment": "olap-partition-pruning",
+  "requirement": "E2-12",
+  "decisions": [
+    "D11.1",
+    "D11.2"
+  ],
+  "generated_at_utc": "2026-12-06T19:18:17+00:00",
+  "command": "python -m benchmarks.partition_pruning --seed 20261206 --appointments 500000",
+  "query": {
+    "file": "benchmarks/sql/indicators_by_clinic.sql",
+    "period": {
+      "from": "2025-07",
+      "to": "2025-07"
+    },
+    "variants": {
+      "initial": {
+        "table": "medicitas_dw_perf.bench_fact_appointment_unpartitioned",
+        "description": "copia no particionada del hecho, filtro por scheduled_month",
+        "sql": "SELECT\n  tenant_id,\n  COUNT(*) AS citas,\n  SUM(is_booked) AS reservadas,\n  SUM(is_attended) AS atendidas,\n  SUM(is_no_show) AS ausentes,\n  SUM(is_cancelled) AS canceladas,\n  SUM(is_rescheduled) AS reprogramadas,\n  SUM(is_no_show) / NULLIF(SUM(is_attended) + SUM(is_no_show), 0) AS tasa_ausentismo,\n  SUM(is_cancelled) / NULLIF(SUM(is_booked) + SUM(is_attended) + SUM(is_no_show) + SUM(is_cancelled), 0)\n    AS tasa_cancelacion,\n  AVG(CASE WHEN status_code <> 'rescheduled' THEN lead_time_hours END) AS anticipacion_promedio_horas\nFROM medicitas_dw_perf.bench_fact_appointment_unpartitioned\nWHERE scheduled_month BETWEEN '2025-07' AND '2025-07'\nGROUP BY tenant_id\nORDER BY tenant_id"
+      },
+      "optimized": {
+        "table": "medicitas_dw_perf.fact_appointment",
+        "description": "hecho particionado por scheduled_month, filtro por la columna de partición",
+        "sql": "SELECT\n  tenant_id,\n  COUNT(*) AS citas,\n  SUM(is_booked) AS reservadas,\n  SUM(is_attended) AS atendidas,\n  SUM(is_no_show) AS ausentes,\n  SUM(is_cancelled) AS canceladas,\n  SUM(is_rescheduled) AS reprogramadas,\n  SUM(is_no_show) / NULLIF(SUM(is_attended) + SUM(is_no_show), 0) AS tasa_ausentismo,\n  SUM(is_cancelled) / NULLIF(SUM(is_booked) + SUM(is_attended) + SUM(is_no_show) + SUM(is_cancelled), 0)\n    AS tasa_cancelacion,\n  AVG(CASE WHEN status_code <> 'rescheduled' THEN lead_time_hours END) AS anticipacion_promedio_horas\nFROM medicitas_dw_perf.fact_appointment\nWHERE scheduled_month BETWEEN '2025-07' AND '2025-07'\nGROUP BY tenant_id\nORDER BY tenant_id"
+      },
+      "diagnostic": {
+        "table": "medicitas_dw_perf.fact_appointment",
+        "description": "hecho particionado, filtro por scheduled_date_key (como sql/indicators)",
+        "sql": "SELECT\n  tenant_id,\n  COUNT(*) AS citas,\n  SUM(is_booked) AS reservadas,\n  SUM(is_attended) AS atendidas,\n  SUM(is_no_show) AS ausentes,\n  SUM(is_cancelled) AS canceladas,\n  SUM(is_rescheduled) AS reprogramadas,\n  SUM(is_no_show) / NULLIF(SUM(is_attended) + SUM(is_no_show), 0) AS tasa_ausentismo,\n  SUM(is_cancelled) / NULLIF(SUM(is_booked) + SUM(is_attended) + SUM(is_no_show) + SUM(is_cancelled), 0)\n    AS tasa_cancelacion,\n  AVG(CASE WHEN status_code <> 'rescheduled' THEN lead_time_hours END) AS anticipacion_promedio_horas\nFROM medicitas_dw_perf.fact_appointment\nWHERE scheduled_date_key BETWEEN 20250701 AND 20250731\nGROUP BY tenant_id\nORDER BY tenant_id"
+      }
+    }
+  },
+  "dataset": {
+    "profile": {
+      "seed": 20261206,
+      "appointments": 500000,
+      "clinics": 10,
+      "months": 12,
+      "batches": 4,
+      "start": "2025-01-01"
+    },
+    "fixture_path": "/opt/medicitas/lake/perf/generated/seed-20261206-appointments-500000-clinics-10-months-12-batches-4",
+    "dag_run_id": "benchmark_perf_load_20261206T185902",
+    "loaded_at_utc": "2026-12-06T19:13:00+00:00",
+    "volume": {
+      "partitioned": {
+        "table": "medicitas_dw_perf.fact_appointment",
+        "partitions": 15,
+        "files": 15,
+        "bytes": 34972394,
+        "rows": 475130,
+        "hash_sum": "2543131240556475508334"
+      },
+      "unpartitioned": {
+        "table": "medicitas_dw_perf.bench_fact_appointment_unpartitioned",
+        "location": "/opt/medicitas/lake/perf/benchmarks/fact_appointment_unpartitioned",
+        "files": 15,
+        "bytes": 41013831,
+        "rows": 475130,
+        "hash_sum": "2543131240556475508334"
+      },
+      "same_rows": true
+    }
+  },
+  "environment": {
+    "cpu_model": "Intel(R) Core(TM) Ultra 9 285H",
+    "logical_cpus_visible": 16,
+    "memory_total_visible": "16096920 kB",
+    "container_memory_limit": "max",
+    "container_cpu_limit": "max 100000",
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "python": "3.11.16",
+    "profile_variables": {
+      "SPARK_DRIVER_MEMORY": "1g",
+      "SPARK_LOCAL_CORES": "2",
+      "SPARK_THRIFT_DRIVER_MEMORY": null,
+      "AIRFLOW_PARALLELISM": null
+    },
+    "spark": {
+      "version": "3.5.10",
+      "spark.master": "local[2]",
+      "spark.driver.memory": "1g",
+      "spark.sql.shuffle.partitions": "8",
+      "spark.sql.adaptive.enabled": "true",
+      "spark.sql.files.maxPartitionBytes": "134217728b",
+      "spark.sql.hive.convertMetastoreParquet": "true",
+      "spark.sql.hive.metastorePartitionPruning": "true",
+      "spark.sql.parquet.filterPushdown": "true",
+      "spark.sql.optimizer.dynamicPartitionPruning.enabled": "true",
+      "spark.sql.autoBroadcastJoinThreshold": "10485760b"
+    }
+  },
+  "procedure": {
+    "cold_runs_per_variant": 1,
+    "warm_runs_per_variant": 5,
+    "isolation": "one measuring process (one JVM); a JVM warm-up session first, reported apart; a new SparkSession and SparkContext per run; the page cache of the OS is not dropped",
+    "timer": "wall time of the query in three phases: analysis (spark.sql), planning (executedPlan: optimization, partition pruning, file listing) and execution (collect)",
+    "schedule": [
+      "initial:cold",
+      "optimized:cold",
+      "diagnostic:cold",
+      "initial:warm1",
+      "optimized:warm1",
+      "diagnostic:warm1",
+      "optimized:warm2",
+      "diagnostic:warm2",
+      "initial:warm2",
+      "diagnostic:warm3",
+      "initial:warm3",
+      "optimized:warm3",
+      "initial:warm4",
+      "optimized:warm4",
+      "diagnostic:warm4",
+      "optimized:warm5",
+      "diagnostic:warm5",
+      "initial:warm5"
+    ],
+    "dag": "paused during the measurement; no task executing (checked before measuring)"
+  },
+  "jvm_warmup": {
+    "query": "SELECT year, count(*) AS days FROM medicitas_dw_perf.dim_date GROUP BY year ORDER BY year",
+    "elapsed_s": 3.40699745800066
+  },
+  "equivalence": {
+    "checksums": {
+      "initial": [
+        "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d"
+      ],
+      "optimized": [
+        "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d"
+      ],
+      "diagnostic": [
+        "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d"
+      ]
+    },
+    "all_equal": true,
+    "result": [
+      {
+        "tenant_id": "24569d2e-3194-3f34-f320-c85bf3929d02",
+        "citas": 4135,
+        "reservadas": 662,
+        "atendidas": 2213,
+        "ausentes": 462,
+        "canceladas": 529,
+        "reprogramadas": 269,
+        "tasa_ausentismo": 0.17271028037383176,
+        "tasa_cancelacion": 0.13683393688566994,
+        "anticipacion_promedio_horas": 500.59661148473873
+      },
+      {
+        "tenant_id": "2be65a59-c3ed-e051-a30f-75208aec49a7",
+        "citas": 4063,
+        "reservadas": 642,
+        "atendidas": 2208,
+        "ausentes": 447,
+        "canceladas": 514,
+        "reprogramadas": 252,
+        "tasa_ausentismo": 0.16836158192090395,
+        "tasa_cancelacion": 0.1348727368144844,
+        "anticipacion_promedio_horas": 501.2732747310418
+      },
+      {
+        "tenant_id": "3ba5a15d-1421-afd2-64b6-452c2dd3e946",
+        "citas": 4134,
+        "reservadas": 674,
+        "atendidas": 2261,
+        "ausentes": 422,
+        "canceladas": 515,
+        "reprogramadas": 262,
+        "tasa_ausentismo": 0.15728661945583303,
+        "tasa_cancelacion": 0.13300619834710745,
+        "anticipacion_promedio_horas": 501.82131542699756
+      },
+      {
+        "tenant_id": "684838d2-bc81-61f3-52ce-d2ba8261fda0",
+        "citas": 4069,
+        "reservadas": 656,
+        "atendidas": 2244,
+        "ausentes": 402,
+        "canceladas": 514,
+        "reprogramadas": 253,
+        "tasa_ausentismo": 0.15192743764172337,
+        "tasa_cancelacion": 0.13469601677148846,
+        "anticipacion_promedio_horas": 496.544422606569
+      },
+      {
+        "tenant_id": "7b632af2-6dda-3829-0539-cb3c8b04d013",
+        "citas": 4116,
+        "reservadas": 660,
+        "atendidas": 2214,
+        "ausentes": 453,
+        "canceladas": 551,
+        "reprogramadas": 238,
+        "tasa_ausentismo": 0.16985376827896512,
+        "tasa_cancelacion": 0.14208354822073233,
+        "anticipacion_promedio_horas": 502.3325167612164
+      },
+      {
+        "tenant_id": "81f7282a-a73a-09bc-3a43-7e2c867852b2",
+        "citas": 4116,
+        "reservadas": 684,
+        "atendidas": 2230,
+        "ausentes": 454,
+        "canceladas": 479,
+        "reprogramadas": 269,
+        "tasa_ausentismo": 0.169150521609538,
+        "tasa_cancelacion": 0.1245126072264102,
+        "anticipacion_promedio_horas": 493.1924096698722
+      },
+      {
+        "tenant_id": "a96a0675-f655-149f-9051-f73c9c5b976f",
+        "citas": 4024,
+        "reservadas": 642,
+        "atendidas": 2241,
+        "ausentes": 438,
+        "canceladas": 474,
+        "reprogramadas": 229,
+        "tasa_ausentismo": 0.16349384098544234,
+        "tasa_cancelacion": 0.12490118577075099,
+        "anticipacion_promedio_horas": 497.1564690382076
+      },
+      {
+        "tenant_id": "cecad076-b64f-51d5-7303-171c3dcb0baa",
+        "citas": 4134,
+        "reservadas": 646,
+        "atendidas": 2264,
+        "ausentes": 438,
+        "canceladas": 529,
+        "reprogramadas": 257,
+        "tasa_ausentismo": 0.16210214655810512,
+        "tasa_cancelacion": 0.13644570544235232,
+        "anticipacion_promedio_horas": 506.355210214083
+      },
+      {
+        "tenant_id": "dc95ac1c-2564-718a-455f-f9c686028069",
+        "citas": 3949,
+        "reservadas": 610,
+        "atendidas": 2152,
+        "ausentes": 414,
+        "canceladas": 515,
+        "reprogramadas": 258,
+        "tasa_ausentismo": 0.16134060795011693,
+        "tasa_cancelacion": 0.1395285830398266,
+        "anticipacion_promedio_horas": 499.9792964869499
+      },
+      {
+        "tenant_id": "f2c986ac-b93e-8091-76cc-656d19bb6209",
+        "citas": 3984,
+        "reservadas": 635,
+        "atendidas": 2155,
+        "ausentes": 421,
+        "canceladas": 547,
+        "reprogramadas": 226,
+        "tasa_ausentismo": 0.16343167701863354,
+        "tasa_cancelacion": 0.14555614688664184,
+        "anticipacion_promedio_horas": 496.1803352847265
+      }
+    ]
+  },
+  "summary": {
+    "initial": {
+      "cold_s": 0.9033229369997571,
+      "cold_phases_s": {
+        "analysis": 0.193964842999776,
+        "planning": 0.07605858100032492,
+        "execution": 0.6332995129996561
+      },
+      "warm_s": {
+        "n": 5,
+        "median": 0.33851282900013757,
+        "mean": 0.34120033039998815,
+        "stdev": 0.02780170241754722,
+        "cv": 0.08148205010515484,
+        "min": 0.3171662730001117,
+        "max": 0.38688006899974425
+      },
+      "warm_phases_s": {
+        "analysis": {
+          "n": 5,
+          "median": 0.05547757500062289,
+          "mean": 0.056297923200327206,
+          "stdev": 0.007103081816381233,
+          "cv": 0.12616951767662984,
+          "min": 0.04557723900052224,
+          "max": 0.06461148400012462
+        },
+        "planning": {
+          "n": 5,
+          "median": 0.010094026999468042,
+          "mean": 0.011002732999804721,
+          "stdev": 0.002192533084184204,
+          "cv": 0.1992716795202717,
+          "min": 0.009040222999828984,
+          "max": 0.013649047999933828
+        },
+        "execution": {
+          "n": 5,
+          "median": 0.2614950070001214,
+          "mean": 0.2738996741998562,
+          "stdev": 0.02333845139682051,
+          "cv": 0.08520802905297052,
+          "min": 0.2561050129997966,
+          "max": 0.31288158999996085
+        }
+      },
+      "warm_executor_run_time_ms": {
+        "n": 5,
+        "median": 271,
+        "mean": 273.2,
+        "stdev": 23.562682360037027,
+        "cv": 0.08624700717436687,
+        "min": 248,
+        "max": 311
+      },
+      "warm_scan_time_ms": {
+        "n": 5,
+        "median": 70.0,
+        "mean": 67.2,
+        "stdev": 10.61602562167217,
+        "cv": 0.15797657175107396,
+        "min": 49.0,
+        "max": 76.0
+      },
+      "input_bytes": 6051792,
+      "input_records": 475130,
+      "tasks": 5,
+      "files_read": 15.0,
+      "partitions_read": null,
+      "file_bytes_read": 40999321.6,
+      "prunes_partitions": false,
+      "partition_filters": [],
+      "pushed_filters": [
+        "[IsNotNull(scheduled_month), GreaterThanOrEqual(scheduled_month,2025-07), LessThanOrEqual(scheduled_month,2025-07)]"
+      ]
+    },
+    "optimized": {
+      "cold_s": 0.5113532719997238,
+      "cold_phases_s": {
+        "analysis": 0.06753993999973318,
+        "planning": 0.08062993200019264,
+        "execution": 0.363183399999798
+      },
+      "warm_s": {
+        "n": 5,
+        "median": 0.28646164199926716,
+        "mean": 0.2819423919998371,
+        "stdev": 0.033752700851679765,
+        "cv": 0.1197148843502018,
+        "min": 0.23400341700016725,
+        "max": 0.31681442900026013
+      },
+      "warm_phases_s": {
+        "analysis": {
+          "n": 5,
+          "median": 0.04522969799927523,
+          "mean": 0.046114199799740165,
+          "stdev": 0.008702598244336978,
+          "cv": 0.18871840522289654,
+          "min": 0.03576842700022098,
+          "max": 0.056835348999811686
+        },
+        "planning": {
+          "n": 5,
+          "median": 0.03931246899992402,
+          "mean": 0.04055639739999606,
+          "stdev": 0.004410192031193735,
+          "cv": 0.1087422037933321,
+          "min": 0.03500978000010946,
+          "max": 0.04605906000051618
+        },
+        "execution": {
+          "n": 5,
+          "median": 0.1944538449997708,
+          "mean": 0.1952717948001009,
+          "stdev": 0.028132646267565245,
+          "cv": 0.14406917443640307,
+          "min": 0.1632252099998368,
+          "max": 0.22985652799980016
+        }
+      },
+      "warm_executor_run_time_ms": {
+        "n": 5,
+        "median": 84,
+        "mean": 84.4,
+        "stdev": 12.300406497347964,
+        "cv": 0.14573941347568678,
+        "min": 71,
+        "max": 100
+      },
+      "warm_scan_time_ms": {
+        "n": 5,
+        "median": 2.0,
+        "mean": 3.4,
+        "stdev": 2.1908902300206643,
+        "cv": 0.6443794794178425,
+        "min": 2.0,
+        "max": 7.0
+      },
+      "input_bytes": 404944,
+      "input_records": 40724,
+      "tasks": 4,
+      "files_read": 1.0,
+      "partitions_read": 1.0,
+      "file_bytes_read": 3040870.4,
+      "prunes_partitions": true,
+      "partition_filters": [
+        "[isnotnull(scheduled_month#211), (scheduled_month#211 >= 2025-07), (scheduled_month#211 <= 2025-07)]"
+      ],
+      "pushed_filters": []
+    },
+    "diagnostic": {
+      "cold_s": 0.447726808999505,
+      "cold_phases_s": {
+        "analysis": 0.05932919800034142,
+        "planning": 0.01597856199987291,
+        "execution": 0.3724190489992907
+      },
+      "warm_s": {
+        "n": 5,
+        "median": 0.3140477099996133,
+        "mean": 0.3090646273998573,
+        "stdev": 0.031746350793549497,
+        "cv": 0.10271751594684159,
+        "min": 0.27598034699985874,
+        "max": 0.35248483099985606
+      },
+      "warm_phases_s": {
+        "analysis": {
+          "n": 5,
+          "median": 0.046745769000153814,
+          "mean": 0.0494426850002128,
+          "stdev": 0.008217483434766526,
+          "cv": 0.16620220836977517,
+          "min": 0.04228855699966516,
+          "max": 0.06361233300049207
+        },
+        "planning": {
+          "n": 5,
+          "median": 0.01357003200064355,
+          "mean": 0.012895114999810175,
+          "stdev": 0.0024576467044037974,
+          "cv": 0.1905874204642592,
+          "min": 0.00957523599936394,
+          "max": 0.015238413999213662
+        },
+        "execution": {
+          "n": 5,
+          "median": 0.24387657700026466,
+          "mean": 0.2467268273998343,
+          "stdev": 0.032978840501091775,
+          "cv": 0.13366540172645175,
+          "min": 0.21288062399980845,
+          "max": 0.29662624199954735
+        }
+      },
+      "warm_executor_run_time_ms": {
+        "n": 5,
+        "median": 148,
+        "mean": 152.0,
+        "stdev": 28.71410803072246,
+        "cv": 0.18890860546527935,
+        "min": 123,
+        "max": 185
+      },
+      "warm_scan_time_ms": {
+        "n": 5,
+        "median": 37.0,
+        "mean": 36.2,
+        "stdev": 8.012490249604053,
+        "cv": 0.2213395096575705,
+        "min": 28.0,
+        "max": 44.0
+      },
+      "input_bytes": 766712,
+      "input_records": 40724,
+      "tasks": 5,
+      "files_read": 15.0,
+      "partitions_read": 15.0,
+      "file_bytes_read": 35022438.4,
+      "prunes_partitions": false,
+      "partition_filters": [],
+      "pushed_filters": [
+        "[IsNotNull(scheduled_date_key), GreaterThanOrEqual(scheduled_date_key,20250701), LessThanOrEqual(scheduled_date_key,20250731)]"
+      ]
+    },
+    "speedup": {
+      "warm_total_median": 1.181703863168541,
+      "warm_execution_median": 1.3447664508790227,
+      "warm_executor_time_median": 3.2261904761904763,
+      "cold_total": 1.7665339921795689,
+      "input_bytes": 14.944762732624758
+    }
+  },
+  "plans": {
+    "initial": {
+      "plan": "== Physical Plan ==\nAdaptiveSparkPlan (9)\n+- Sort (8)\n   +- Exchange (7)\n      +- HashAggregate (6)\n         +- Exchange (5)\n            +- HashAggregate (4)\n               +- Project (3)\n                  +- Filter (2)\n                     +- Scan parquet spark_catalog.medicitas_dw_perf.bench_fact_appointment_unpartitioned (1)\n\n\n(1) Scan parquet spark_catalog.medicitas_dw_perf.bench_fact_appointment_unpartitioned\nOutput [9]: [tenant_id#29, status_code#38, lead_time_hours#47, is_booked#49, is_attended#50, is_no_show#51, is_cancelled#52, is_rescheduled#53, scheduled_month#57]\nBatched: true\nLocation: InMemoryFileIndex [file:/opt/medicitas/lake/perf/benchmarks/fact_appointment_unpartitioned]\nPushedFilters: [IsNotNull(scheduled_month), GreaterThanOrEqual(scheduled_month,2025-07), LessThanOrEqual(scheduled_month,2025-07)]\nReadSchema: struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int,scheduled_month:string>\n\n(2) Filter\nInput [9]: [tenant_id#29, status_code#38, lead_time_hours#47, is_booked#49, is_attended#50, is_no_show#51, is_cancelled#52, is_rescheduled#53, scheduled_month#57]\nCondition : ((isnotnull(scheduled_month#57) AND (scheduled_month#57 >= 2025-07)) AND (scheduled_month#57 <= 2025-07))\n\n(3) Project\nOutput [8]: [tenant_id#29, status_code#38, lead_time_hours#47, is_booked#49, is_attended#50, is_no_show#51, is_cancelled#52, is_rescheduled#53]\nInput [9]: [tenant_id#29, status_code#38, lead_time_hours#47, is_booked#49, is_attended#50, is_no_show#51, is_cancelled#52, is_rescheduled#53, scheduled_month#57]\n\n(4) HashAggregate\nInput [8]: [tenant_id#29, status_code#38, lead_time_hours#47, is_booked#49, is_attended#50, is_no_show#51, is_cancelled#52, is_rescheduled#53]\nKeys [1]: [tenant_id#29]\nFunctions [7]: [partial_count(1), partial_sum(is_booked#49), partial_sum(is_attended#50), partial_sum(is_no_show#51), partial_sum(is_cancelled#52), partial_sum(is_rescheduled#53), partial_avg(CASE WHEN NOT (status_code#38 = rescheduled) THEN lead_time_hours#47 END)]\nAggregate Attributes [8]: [count#156L, sum#157L, sum#158L, sum#159L, sum#160L, sum#161L, sum#162, count#163L]\nResults [9]: [tenant_id#29, count#164L, sum#165L, sum#166L, sum#167L, sum#168L, sum#169L, sum#170, count#171L]\n\n(5) Exchange\nInput [9]: [tenant_id#29, count#164L, sum#165L, sum#166L, sum#167L, sum#168L, sum#169L, sum#170, count#171L]\nArguments: hashpartitioning(tenant_id#29, 8), ENSURE_REQUIREMENTS, [plan_id=204]\n\n(6) HashAggregate\nInput [9]: [tenant_id#29, count#164L, sum#165L, sum#166L, sum#167L, sum#168L, sum#169L, sum#170, count#171L]\nKeys [1]: [tenant_id#29]\nFunctions [7]: [count(1), sum(is_booked#49), sum(is_attended#50), sum(is_no_show#51), sum(is_cancelled#52), sum(is_rescheduled#53), avg(CASE WHEN NOT (status_code#38 = rescheduled) THEN lead_time_hours#47 END)]\nAggregate Attributes [7]: [count(1)#141L, sum(is_booked#49)#142L, sum(is_attended#50)#143L, sum(is_no_show#51)#144L, sum(is_cancelled#52)#145L, sum(is_rescheduled#53)#146L, avg(CASE WHEN NOT (status_code#38 = rescheduled) THEN lead_time_hours#47 END)#155]\nResults [10]: [tenant_id#29, count(1)#141L AS citas#127L, sum(is_booked#49)#142L AS reservadas#128L, sum(is_attended#50)#143L AS atendidas#129L, sum(is_no_show#51)#144L AS ausentes#130L, sum(is_cancelled#52)#145L AS canceladas#131L, sum(is_rescheduled#53)#146L AS reprogramadas#132L, (cast(sum(is_no_show#51)#144L as double) / if (((sum(is_attended#50)#143L + sum(is_no_show#51)#144L) = 0)) null else cast((sum(is_attended#50)#143L + sum(is_no_show#51)#144L) as double)) AS tasa_ausentismo#133, (cast(sum(is_cancelled#52)#145L as double) / if (((((sum(is_booked#49)#142L + sum(is_attended#50)#143L) + sum(is_no_show#51)#144L) + sum(is_cancelled#52)#145L) = 0)) null else cast((((sum(is_booked#49)#142L + sum(is_attended#50)#143L) + sum(is_no_show#51)#144L) + sum(is_cancelled#52)#145L) as double)) AS tasa_cancelacion#134, avg(CASE WHEN NOT (status_code#38 = rescheduled) THEN lead_time_hours#47 END)#155 AS anticipacion_promedio_horas#135]\n\n(7) Exchange\nInput [10]: [tenant_id#29, citas#127L, reservadas#128L, atendidas#129L, ausentes#130L, canceladas#131L, reprogramadas#132L, tasa_ausentismo#133, tasa_cancelacion#134, anticipacion_promedio_horas#135]\nArguments: rangepartitioning(tenant_id#29 ASC NULLS FIRST, 8), ENSURE_REQUIREMENTS, [plan_id=207]\n\n(8) Sort\nInput [10]: [tenant_id#29, citas#127L, reservadas#128L, atendidas#129L, ausentes#130L, canceladas#131L, reprogramadas#132L, tasa_ausentismo#133, tasa_cancelacion#134, anticipacion_promedio_horas#135]\nArguments: [tenant_id#29 ASC NULLS FIRST], true, 0\n\n(9) AdaptiveSparkPlan\nOutput [10]: [tenant_id#29, citas#127L, reservadas#128L, atendidas#129L, ausentes#130L, canceladas#131L, reprogramadas#132L, tasa_ausentismo#133, tasa_cancelacion#134, anticipacion_promedio_horas#135]\nArguments: isFinalPlan=false\n\n",
+      "scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/benchmarks/fact_appointment_unpartitioned]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_month), GreaterThanOrEqual(scheduled_month,2025-07), LessThanOrEqual(scheduled_month,2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int,scheduled_month:string>"
+        ]
+      }
+    },
+    "optimized": {
+      "plan": "== Physical Plan ==\nAdaptiveSparkPlan (8)\n+- Sort (7)\n   +- Exchange (6)\n      +- HashAggregate (5)\n         +- Exchange (4)\n            +- HashAggregate (3)\n               +- Project (2)\n                  +- Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment (1)\n\n\n(1) Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment\nOutput [9]: [tenant_id#183, status_code#192, lead_time_hours#201, is_booked#203, is_attended#204, is_no_show#205, is_cancelled#206, is_rescheduled#207, scheduled_month#211]\nBatched: true\nLocation: InMemoryFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment/scheduled_month=2025-07/pub=pub-20261206T190003Z-3681d117]\nPartitionFilters: [isnotnull(scheduled_month#211), (scheduled_month#211 >= 2025-07), (scheduled_month#211 <= 2025-07)]\nReadSchema: struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>\n\n(2) Project\nOutput [8]: [tenant_id#183, status_code#192, lead_time_hours#201, is_booked#203, is_attended#204, is_no_show#205, is_cancelled#206, is_rescheduled#207]\nInput [9]: [tenant_id#183, status_code#192, lead_time_hours#201, is_booked#203, is_attended#204, is_no_show#205, is_cancelled#206, is_rescheduled#207, scheduled_month#211]\n\n(3) HashAggregate\nInput [8]: [tenant_id#183, status_code#192, lead_time_hours#201, is_booked#203, is_attended#204, is_no_show#205, is_cancelled#206, is_rescheduled#207]\nKeys [1]: [tenant_id#183]\nFunctions [7]: [partial_count(1), partial_sum(is_booked#203), partial_sum(is_attended#204), partial_sum(is_no_show#205), partial_sum(is_cancelled#206), partial_sum(is_rescheduled#207), partial_avg(CASE WHEN NOT (status_code#192 = rescheduled) THEN lead_time_hours#201 END)]\nAggregate Attributes [8]: [count#310L, sum#311L, sum#312L, sum#313L, sum#314L, sum#315L, sum#316, count#317L]\nResults [9]: [tenant_id#183, count#318L, sum#319L, sum#320L, sum#321L, sum#322L, sum#323L, sum#324, count#325L]\n\n(4) Exchange\nInput [9]: [tenant_id#183, count#318L, sum#319L, sum#320L, sum#321L, sum#322L, sum#323L, sum#324, count#325L]\nArguments: hashpartitioning(tenant_id#183, 8), ENSURE_REQUIREMENTS, [plan_id=323]\n\n(5) HashAggregate\nInput [9]: [tenant_id#183, count#318L, sum#319L, sum#320L, sum#321L, sum#322L, sum#323L, sum#324, count#325L]\nKeys [1]: [tenant_id#183]\nFunctions [7]: [count(1), sum(is_booked#203), sum(is_attended#204), sum(is_no_show#205), sum(is_cancelled#206), sum(is_rescheduled#207), avg(CASE WHEN NOT (status_code#192 = rescheduled) THEN lead_time_hours#201 END)]\nAggregate Attributes [7]: [count(1)#295L, sum(is_booked#203)#296L, sum(is_attended#204)#297L, sum(is_no_show#205)#298L, sum(is_cancelled#206)#299L, sum(is_rescheduled#207)#300L, avg(CASE WHEN NOT (status_code#192 = rescheduled) THEN lead_time_hours#201 END)#309]\nResults [10]: [tenant_id#183, count(1)#295L AS citas#281L, sum(is_booked#203)#296L AS reservadas#282L, sum(is_attended#204)#297L AS atendidas#283L, sum(is_no_show#205)#298L AS ausentes#284L, sum(is_cancelled#206)#299L AS canceladas#285L, sum(is_rescheduled#207)#300L AS reprogramadas#286L, (cast(sum(is_no_show#205)#298L as double) / if (((sum(is_attended#204)#297L + sum(is_no_show#205)#298L) = 0)) null else cast((sum(is_attended#204)#297L + sum(is_no_show#205)#298L) as double)) AS tasa_ausentismo#287, (cast(sum(is_cancelled#206)#299L as double) / if (((((sum(is_booked#203)#296L + sum(is_attended#204)#297L) + sum(is_no_show#205)#298L) + sum(is_cancelled#206)#299L) = 0)) null else cast((((sum(is_booked#203)#296L + sum(is_attended#204)#297L) + sum(is_no_show#205)#298L) + sum(is_cancelled#206)#299L) as double)) AS tasa_cancelacion#288, avg(CASE WHEN NOT (status_code#192 = rescheduled) THEN lead_time_hours#201 END)#309 AS anticipacion_promedio_horas#289]\n\n(6) Exchange\nInput [10]: [tenant_id#183, citas#281L, reservadas#282L, atendidas#283L, ausentes#284L, canceladas#285L, reprogramadas#286L, tasa_ausentismo#287, tasa_cancelacion#288, anticipacion_promedio_horas#289]\nArguments: rangepartitioning(tenant_id#183 ASC NULLS FIRST, 8), ENSURE_REQUIREMENTS, [plan_id=326]\n\n(7) Sort\nInput [10]: [tenant_id#183, citas#281L, reservadas#282L, atendidas#283L, ausentes#284L, canceladas#285L, reprogramadas#286L, tasa_ausentismo#287, tasa_cancelacion#288, anticipacion_promedio_horas#289]\nArguments: [tenant_id#183 ASC NULLS FIRST], true, 0\n\n(8) AdaptiveSparkPlan\nOutput [10]: [tenant_id#183, citas#281L, reservadas#282L, atendidas#283L, ausentes#284L, canceladas#285L, reprogramadas#286L, tasa_ausentismo#287, tasa_cancelacion#288, anticipacion_promedio_horas#289]\nArguments: isFinalPlan=false\n\n",
+      "scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment/scheduled_month=2025-07/pub=pub-20261206T190003Z-3681d117]"
+        ],
+        "PartitionFilters": [
+          "[isnotnull(scheduled_month#211), (scheduled_month#211 >= 2025-07), (scheduled_month#211 <= 2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      }
+    },
+    "diagnostic": {
+      "plan": "== Physical Plan ==\nAdaptiveSparkPlan (9)\n+- Sort (8)\n   +- Exchange (7)\n      +- HashAggregate (6)\n         +- Exchange (5)\n            +- HashAggregate (4)\n               +- Project (3)\n                  +- Filter (2)\n                     +- Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment (1)\n\n\n(1) Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment\nOutput [10]: [tenant_id#337, scheduled_date_key#343, status_code#346, lead_time_hours#355, is_booked#357, is_attended#358, is_no_show#359, is_cancelled#360, is_rescheduled#361, scheduled_month#365]\nBatched: true\nLocation: CatalogFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment]\nPushedFilters: [IsNotNull(scheduled_date_key), GreaterThanOrEqual(scheduled_date_key,20250701), LessThanOrEqual(scheduled_date_key,20250731)]\nReadSchema: struct<tenant_id:string,scheduled_date_key:int,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>\n\n(2) Filter\nInput [10]: [tenant_id#337, scheduled_date_key#343, status_code#346, lead_time_hours#355, is_booked#357, is_attended#358, is_no_show#359, is_cancelled#360, is_rescheduled#361, scheduled_month#365]\nCondition : ((isnotnull(scheduled_date_key#343) AND (scheduled_date_key#343 >= 20250701)) AND (scheduled_date_key#343 <= 20250731))\n\n(3) Project\nOutput [8]: [tenant_id#337, status_code#346, lead_time_hours#355, is_booked#357, is_attended#358, is_no_show#359, is_cancelled#360, is_rescheduled#361]\nInput [10]: [tenant_id#337, scheduled_date_key#343, status_code#346, lead_time_hours#355, is_booked#357, is_attended#358, is_no_show#359, is_cancelled#360, is_rescheduled#361, scheduled_month#365]\n\n(4) HashAggregate\nInput [8]: [tenant_id#337, status_code#346, lead_time_hours#355, is_booked#357, is_attended#358, is_no_show#359, is_cancelled#360, is_rescheduled#361]\nKeys [1]: [tenant_id#337]\nFunctions [7]: [partial_count(1), partial_sum(is_booked#357), partial_sum(is_attended#358), partial_sum(is_no_show#359), partial_sum(is_cancelled#360), partial_sum(is_rescheduled#361), partial_avg(CASE WHEN NOT (status_code#346 = rescheduled) THEN lead_time_hours#355 END)]\nAggregate Attributes [8]: [count#464L, sum#465L, sum#466L, sum#467L, sum#468L, sum#469L, sum#470, count#471L]\nResults [9]: [tenant_id#337, count#472L, sum#473L, sum#474L, sum#475L, sum#476L, sum#477L, sum#478, count#479L]\n\n(5) Exchange\nInput [9]: [tenant_id#337, count#472L, sum#473L, sum#474L, sum#475L, sum#476L, sum#477L, sum#478, count#479L]\nArguments: hashpartitioning(tenant_id#337, 8), ENSURE_REQUIREMENTS, [plan_id=452]\n\n(6) HashAggregate\nInput [9]: [tenant_id#337, count#472L, sum#473L, sum#474L, sum#475L, sum#476L, sum#477L, sum#478, count#479L]\nKeys [1]: [tenant_id#337]\nFunctions [7]: [count(1), sum(is_booked#357), sum(is_attended#358), sum(is_no_show#359), sum(is_cancelled#360), sum(is_rescheduled#361), avg(CASE WHEN NOT (status_code#346 = rescheduled) THEN lead_time_hours#355 END)]\nAggregate Attributes [7]: [count(1)#449L, sum(is_booked#357)#450L, sum(is_attended#358)#451L, sum(is_no_show#359)#452L, sum(is_cancelled#360)#453L, sum(is_rescheduled#361)#454L, avg(CASE WHEN NOT (status_code#346 = rescheduled) THEN lead_time_hours#355 END)#463]\nResults [10]: [tenant_id#337, count(1)#449L AS citas#435L, sum(is_booked#357)#450L AS reservadas#436L, sum(is_attended#358)#451L AS atendidas#437L, sum(is_no_show#359)#452L AS ausentes#438L, sum(is_cancelled#360)#453L AS canceladas#439L, sum(is_rescheduled#361)#454L AS reprogramadas#440L, (cast(sum(is_no_show#359)#452L as double) / if (((sum(is_attended#358)#451L + sum(is_no_show#359)#452L) = 0)) null else cast((sum(is_attended#358)#451L + sum(is_no_show#359)#452L) as double)) AS tasa_ausentismo#441, (cast(sum(is_cancelled#360)#453L as double) / if (((((sum(is_booked#357)#450L + sum(is_attended#358)#451L) + sum(is_no_show#359)#452L) + sum(is_cancelled#360)#453L) = 0)) null else cast((((sum(is_booked#357)#450L + sum(is_attended#358)#451L) + sum(is_no_show#359)#452L) + sum(is_cancelled#360)#453L) as double)) AS tasa_cancelacion#442, avg(CASE WHEN NOT (status_code#346 = rescheduled) THEN lead_time_hours#355 END)#463 AS anticipacion_promedio_horas#443]\n\n(7) Exchange\nInput [10]: [tenant_id#337, citas#435L, reservadas#436L, atendidas#437L, ausentes#438L, canceladas#439L, reprogramadas#440L, tasa_ausentismo#441, tasa_cancelacion#442, anticipacion_promedio_horas#443]\nArguments: rangepartitioning(tenant_id#337 ASC NULLS FIRST, 8), ENSURE_REQUIREMENTS, [plan_id=455]\n\n(8) Sort\nInput [10]: [tenant_id#337, citas#435L, reservadas#436L, atendidas#437L, ausentes#438L, canceladas#439L, reprogramadas#440L, tasa_ausentismo#441, tasa_cancelacion#442, anticipacion_promedio_horas#443]\nArguments: [tenant_id#337 ASC NULLS FIRST], true, 0\n\n(9) AdaptiveSparkPlan\nOutput [10]: [tenant_id#337, citas#435L, reservadas#436L, atendidas#437L, ausentes#438L, canceladas#439L, reprogramadas#440L, tasa_ausentismo#441, tasa_cancelacion#442, anticipacion_promedio_horas#443]\nArguments: isFinalPlan=false\n\n",
+      "scan": {
+        "Location": [
+          "CatalogFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_date_key), GreaterThanOrEqual(scheduled_date_key,20250701), LessThanOrEqual(scheduled_date_key,20250731)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,scheduled_date_key:int,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      }
+    }
+  },
+  "runs": [
+    {
+      "variant": "initial",
+      "elapsed_s": 0.9033229369997571,
+      "phases_s": {
+        "analysis": 0.193964842999776,
+        "planning": 0.07605858100032492,
+        "execution": 0.6332995129996561
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 6051792,
+          "input_records": 475130,
+          "tasks": 5,
+          "executor_run_time_ms": 628
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 6051792,
+            "input_records": 475130,
+            "executor_run_time_ms": 576,
+            "shuffle_write_bytes": 2323
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 22,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 13,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 17,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.bench_fact_appointment_unpartitioned"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n307 ms (150 ms, 157 ms, 157 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "1 ms",
+            "bytes_read": "39.1 MiB",
+            "rows_output": "475,130"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 307.0,
+          "metadata_time_ms": 1.0,
+          "bytes_read": 40999321.6,
+          "rows_output": 475130.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/benchmarks/fact_appointment_unpartitioned]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_month), GreaterThanOrEqual(scheduled_month,2025-07), LessThanOrEqual(scheduled_month,2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int,scheduled_month:string>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 0,
+      "label": "cold",
+      "cold": true,
+      "order": 0
+    },
+    {
+      "variant": "optimized",
+      "elapsed_s": 0.5113532719997238,
+      "phases_s": {
+        "analysis": 0.06753993999973318,
+        "planning": 0.08062993200019264,
+        "execution": 0.363183399999798
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 404944,
+          "input_records": 40724,
+          "tasks": 4,
+          "executor_run_time_ms": 154
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 404944,
+            "input_records": 40724,
+            "executor_run_time_ms": 103,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 26,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 10,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 15,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "1",
+            "scan_time_ms": "9 ms",
+            "metadata_time_ms": "51 ms",
+            "bytes_read": "2.9 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "1"
+          },
+          "files_read": 1.0,
+          "scan_time_ms": 9.0,
+          "metadata_time_ms": 51.0,
+          "bytes_read": 3040870.4,
+          "rows_output": 40724.0,
+          "partitions_read": 1.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment/scheduled_month=2025-07/pub=pub-20261206T190003Z-3681d117]"
+        ],
+        "PartitionFilters": [
+          "[isnotnull(scheduled_month#211), (scheduled_month#211 >= 2025-07), (scheduled_month#211 <= 2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": true,
+      "run": 0,
+      "label": "cold",
+      "cold": true,
+      "order": 1
+    },
+    {
+      "variant": "diagnostic",
+      "elapsed_s": 0.447726808999505,
+      "phases_s": {
+        "analysis": 0.05932919800034142,
+        "planning": 0.01597856199987291,
+        "execution": 0.3724190489992907
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 766712,
+          "input_records": 40724,
+          "tasks": 5,
+          "executor_run_time_ms": 250
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 766712,
+            "input_records": 40724,
+            "executor_run_time_ms": 211,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 18,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 9,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 12,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n70 ms (32 ms, 38 ms, 38 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "56 ms",
+            "bytes_read": "33.4 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "15"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 70.0,
+          "metadata_time_ms": 56.0,
+          "bytes_read": 35022438.4,
+          "rows_output": 40724.0,
+          "partitions_read": 15.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "CatalogFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_date_key), GreaterThanOrEqual(scheduled_date_key,20250701), LessThanOrEqual(scheduled_date_key,20250731)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,scheduled_date_key:int,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 0,
+      "label": "cold",
+      "cold": true,
+      "order": 2
+    },
+    {
+      "variant": "initial",
+      "elapsed_s": 0.38688006899974425,
+      "phases_s": {
+        "analysis": 0.060349430999849574,
+        "planning": 0.013649047999933828,
+        "execution": 0.31288158999996085
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 6051792,
+          "input_records": 475130,
+          "tasks": 5,
+          "executor_run_time_ms": 311
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 6051792,
+            "input_records": 475130,
+            "executor_run_time_ms": 276,
+            "shuffle_write_bytes": 2323
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 16,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 7,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 12,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.bench_fact_appointment_unpartitioned"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n76 ms (36 ms, 40 ms, 40 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "0 ms",
+            "bytes_read": "39.1 MiB",
+            "rows_output": "475,130"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 76.0,
+          "metadata_time_ms": 0.0,
+          "bytes_read": 40999321.6,
+          "rows_output": 475130.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/benchmarks/fact_appointment_unpartitioned]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_month), GreaterThanOrEqual(scheduled_month,2025-07), LessThanOrEqual(scheduled_month,2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int,scheduled_month:string>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 1,
+      "label": "warm1",
+      "cold": false,
+      "order": 3
+    },
+    {
+      "variant": "optimized",
+      "elapsed_s": 0.3084178109993445,
+      "phases_s": {
+        "analysis": 0.04004219699982059,
+        "planning": 0.03851908599972376,
+        "execution": 0.22985652799980016
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 404944,
+          "input_records": 40724,
+          "tasks": 4,
+          "executor_run_time_ms": 100
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 404944,
+            "input_records": 40724,
+            "executor_run_time_ms": 70,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 13,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 7,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 10,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "1",
+            "scan_time_ms": "7 ms",
+            "metadata_time_ms": "24 ms",
+            "bytes_read": "2.9 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "1"
+          },
+          "files_read": 1.0,
+          "scan_time_ms": 7.0,
+          "metadata_time_ms": 24.0,
+          "bytes_read": 3040870.4,
+          "rows_output": 40724.0,
+          "partitions_read": 1.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment/scheduled_month=2025-07/pub=pub-20261206T190003Z-3681d117]"
+        ],
+        "PartitionFilters": [
+          "[isnotnull(scheduled_month#673), (scheduled_month#673 >= 2025-07), (scheduled_month#673 <= 2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": true,
+      "run": 1,
+      "label": "warm1",
+      "cold": false,
+      "order": 4
+    },
+    {
+      "variant": "diagnostic",
+      "elapsed_s": 0.35248483099985606,
+      "phases_s": {
+        "analysis": 0.04228855699966516,
+        "planning": 0.01357003200064355,
+        "execution": 0.29662624199954735
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 766712,
+          "input_records": 40724,
+          "tasks": 5,
+          "executor_run_time_ms": 185
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 766712,
+            "input_records": 40724,
+            "executor_run_time_ms": 149,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 18,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 7,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 11,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n44 ms (20 ms, 24 ms, 24 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "38 ms",
+            "bytes_read": "33.4 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "15"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 44.0,
+          "metadata_time_ms": 38.0,
+          "bytes_read": 35022438.4,
+          "rows_output": 40724.0,
+          "partitions_read": 15.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "CatalogFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_date_key), GreaterThanOrEqual(scheduled_date_key,20250701), LessThanOrEqual(scheduled_date_key,20250731)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,scheduled_date_key:int,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 1,
+      "label": "warm1",
+      "cold": false,
+      "order": 5
+    },
+    {
+      "variant": "optimized",
+      "elapsed_s": 0.28646164199926716,
+      "phases_s": {
+        "analysis": 0.05269532799957233,
+        "planning": 0.03931246899992402,
+        "execution": 0.1944538449997708
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 404944,
+          "input_records": 40724,
+          "tasks": 4,
+          "executor_run_time_ms": 84
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 404944,
+            "input_records": 40724,
+            "executor_run_time_ms": 59,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 10,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 6,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 9,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "1",
+            "scan_time_ms": "4 ms",
+            "metadata_time_ms": "23 ms",
+            "bytes_read": "2.9 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "1"
+          },
+          "files_read": 1.0,
+          "scan_time_ms": 4.0,
+          "metadata_time_ms": 23.0,
+          "bytes_read": 3040870.4,
+          "rows_output": 40724.0,
+          "partitions_read": 1.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment/scheduled_month=2025-07/pub=pub-20261206T190003Z-3681d117]"
+        ],
+        "PartitionFilters": [
+          "[isnotnull(scheduled_month#981), (scheduled_month#981 >= 2025-07), (scheduled_month#981 <= 2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": true,
+      "run": 2,
+      "label": "warm2",
+      "cold": false,
+      "order": 6
+    },
+    {
+      "variant": "diagnostic",
+      "elapsed_s": 0.2800829249999879,
+      "phases_s": {
+        "analysis": 0.04640328700043028,
+        "planning": 0.01115564900010213,
+        "execution": 0.22252398899945547
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 766712,
+          "input_records": 40724,
+          "tasks": 5,
+          "executor_run_time_ms": 126
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 766712,
+            "input_records": 40724,
+            "executor_run_time_ms": 98,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 12,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 6,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 10,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n28 ms (12 ms, 16 ms, 16 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "21 ms",
+            "bytes_read": "33.4 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "15"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 28.0,
+          "metadata_time_ms": 21.0,
+          "bytes_read": 35022438.4,
+          "rows_output": 40724.0,
+          "partitions_read": 15.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "CatalogFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_date_key), GreaterThanOrEqual(scheduled_date_key,20250701), LessThanOrEqual(scheduled_date_key,20250731)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,scheduled_date_key:int,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 2,
+      "label": "warm2",
+      "cold": false,
+      "order": 7
+    },
+    {
+      "variant": "initial",
+      "elapsed_s": 0.3426878999998735,
+      "phases_s": {
+        "analysis": 0.05547757500062289,
+        "planning": 0.009040222999828984,
+        "execution": 0.2781701019994216
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 6051792,
+          "input_records": 475130,
+          "tasks": 5,
+          "executor_run_time_ms": 271
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 6051792,
+            "input_records": 475130,
+            "executor_run_time_ms": 240,
+            "shuffle_write_bytes": 2323
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 13,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 6,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 12,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.bench_fact_appointment_unpartitioned"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n70 ms (32 ms, 38 ms, 38 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "0 ms",
+            "bytes_read": "39.1 MiB",
+            "rows_output": "475,130"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 70.0,
+          "metadata_time_ms": 0.0,
+          "bytes_read": 40999321.6,
+          "rows_output": 475130.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/benchmarks/fact_appointment_unpartitioned]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_month), GreaterThanOrEqual(scheduled_month,2025-07), LessThanOrEqual(scheduled_month,2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int,scheduled_month:string>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 2,
+      "label": "warm2",
+      "cold": false,
+      "order": 8
+    },
+    {
+      "variant": "diagnostic",
+      "elapsed_s": 0.3227273239999704,
+      "phases_s": {
+        "analysis": 0.06361233300049207,
+        "planning": 0.015238413999213662,
+        "execution": 0.24387657700026466
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 766712,
+          "input_records": 40724,
+          "tasks": 5,
+          "executor_run_time_ms": 178
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 766712,
+            "input_records": 40724,
+            "executor_run_time_ms": 152,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 10,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 6,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 10,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n44 ms (21 ms, 23 ms, 23 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "20 ms",
+            "bytes_read": "33.4 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "15"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 44.0,
+          "metadata_time_ms": 20.0,
+          "bytes_read": 35022438.4,
+          "rows_output": 40724.0,
+          "partitions_read": 15.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "CatalogFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_date_key), GreaterThanOrEqual(scheduled_date_key,20250701), LessThanOrEqual(scheduled_date_key,20250731)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,scheduled_date_key:int,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 3,
+      "label": "warm3",
+      "cold": false,
+      "order": 9
+    },
+    {
+      "variant": "initial",
+      "elapsed_s": 0.33851282900013757,
+      "phases_s": {
+        "analysis": 0.06461148400012462,
+        "planning": 0.013054686000032234,
+        "execution": 0.2608466589999807
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 6051792,
+          "input_records": 475130,
+          "tasks": 5,
+          "executor_run_time_ms": 275
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 6051792,
+            "input_records": 475130,
+            "executor_run_time_ms": 245,
+            "shuffle_write_bytes": 2323
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 14,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 7,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 9,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.bench_fact_appointment_unpartitioned"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n68 ms (32 ms, 36 ms, 36 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "0 ms",
+            "bytes_read": "39.1 MiB",
+            "rows_output": "475,130"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 68.0,
+          "metadata_time_ms": 0.0,
+          "bytes_read": 40999321.6,
+          "rows_output": 475130.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/benchmarks/fact_appointment_unpartitioned]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_month), GreaterThanOrEqual(scheduled_month,2025-07), LessThanOrEqual(scheduled_month,2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int,scheduled_month:string>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 3,
+      "label": "warm3",
+      "cold": false,
+      "order": 10
+    },
+    {
+      "variant": "optimized",
+      "elapsed_s": 0.31681442900026013,
+      "phases_s": {
+        "analysis": 0.056835348999811686,
+        "planning": 0.04388159199970687,
+        "execution": 0.21609748800074158
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 404944,
+          "input_records": 40724,
+          "tasks": 4,
+          "executor_run_time_ms": 93
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 404944,
+            "input_records": 40724,
+            "executor_run_time_ms": 62,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 13,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 6,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 12,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "1",
+            "scan_time_ms": "2 ms",
+            "metadata_time_ms": "30 ms",
+            "bytes_read": "2.9 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "1"
+          },
+          "files_read": 1.0,
+          "scan_time_ms": 2.0,
+          "metadata_time_ms": 30.0,
+          "bytes_read": 3040870.4,
+          "rows_output": 40724.0,
+          "partitions_read": 1.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment/scheduled_month=2025-07/pub=pub-20261206T190003Z-3681d117]"
+        ],
+        "PartitionFilters": [
+          "[isnotnull(scheduled_month#1751), (scheduled_month#1751 >= 2025-07), (scheduled_month#1751 <= 2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": true,
+      "run": 3,
+      "label": "warm3",
+      "cold": false,
+      "order": 11
+    },
+    {
+      "variant": "initial",
+      "elapsed_s": 0.3207545810000738,
+      "phases_s": {
+        "analysis": 0.0554738870005167,
+        "planning": 0.009175680999760516,
+        "execution": 0.2561050129997966
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 6051792,
+          "input_records": 475130,
+          "tasks": 5,
+          "executor_run_time_ms": 261
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 6051792,
+            "input_records": 475130,
+            "executor_run_time_ms": 228,
+            "shuffle_write_bytes": 2323
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 13,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 7,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 13,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.bench_fact_appointment_unpartitioned"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n73 ms (32 ms, 41 ms, 41 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "0 ms",
+            "bytes_read": "39.1 MiB",
+            "rows_output": "475,130"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 73.0,
+          "metadata_time_ms": 0.0,
+          "bytes_read": 40999321.6,
+          "rows_output": 475130.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/benchmarks/fact_appointment_unpartitioned]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_month), GreaterThanOrEqual(scheduled_month,2025-07), LessThanOrEqual(scheduled_month,2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int,scheduled_month:string>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 4,
+      "label": "warm4",
+      "cold": false,
+      "order": 12
+    },
+    {
+      "variant": "optimized",
+      "elapsed_s": 0.2640146610001466,
+      "phases_s": {
+        "analysis": 0.04522969799927523,
+        "planning": 0.04605906000051618,
+        "execution": 0.17272590300035517
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 404944,
+          "input_records": 40724,
+          "tasks": 4,
+          "executor_run_time_ms": 71
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 404944,
+            "input_records": 40724,
+            "executor_run_time_ms": 44,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 10,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 8,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 9,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "1",
+            "scan_time_ms": "2 ms",
+            "metadata_time_ms": "35 ms",
+            "bytes_read": "2.9 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "1"
+          },
+          "files_read": 1.0,
+          "scan_time_ms": 2.0,
+          "metadata_time_ms": 35.0,
+          "bytes_read": 3040870.4,
+          "rows_output": 40724.0,
+          "partitions_read": 1.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment/scheduled_month=2025-07/pub=pub-20261206T190003Z-3681d117]"
+        ],
+        "PartitionFilters": [
+          "[isnotnull(scheduled_month#2059), (scheduled_month#2059 >= 2025-07), (scheduled_month#2059 <= 2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": true,
+      "run": 4,
+      "label": "warm4",
+      "cold": false,
+      "order": 13
+    },
+    {
+      "variant": "diagnostic",
+      "elapsed_s": 0.27598034699985874,
+      "phases_s": {
+        "analysis": 0.048163479000322695,
+        "planning": 0.014936243999727594,
+        "execution": 0.21288062399980845
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 766712,
+          "input_records": 40724,
+          "tasks": 5,
+          "executor_run_time_ms": 123
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 766712,
+            "input_records": 40724,
+            "executor_run_time_ms": 101,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 9,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 4,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 9,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n28 ms (11 ms, 17 ms, 17 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "25 ms",
+            "bytes_read": "33.4 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "15"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 28.0,
+          "metadata_time_ms": 25.0,
+          "bytes_read": 35022438.4,
+          "rows_output": 40724.0,
+          "partitions_read": 15.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "CatalogFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_date_key), GreaterThanOrEqual(scheduled_date_key,20250701), LessThanOrEqual(scheduled_date_key,20250731)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,scheduled_date_key:int,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 4,
+      "label": "warm4",
+      "cold": false,
+      "order": 14
+    },
+    {
+      "variant": "optimized",
+      "elapsed_s": 0.23400341700016725,
+      "phases_s": {
+        "analysis": 0.03576842700022098,
+        "planning": 0.03500978000010946,
+        "execution": 0.1632252099998368
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 404944,
+          "input_records": 40724,
+          "tasks": 4,
+          "executor_run_time_ms": 74
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 404944,
+            "input_records": 40724,
+            "executor_run_time_ms": 43,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 10,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 5,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 16,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "1",
+            "scan_time_ms": "2 ms",
+            "metadata_time_ms": "24 ms",
+            "bytes_read": "2.9 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "1"
+          },
+          "files_read": 1.0,
+          "scan_time_ms": 2.0,
+          "metadata_time_ms": 24.0,
+          "bytes_read": 3040870.4,
+          "rows_output": 40724.0,
+          "partitions_read": 1.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment/scheduled_month=2025-07/pub=pub-20261206T190003Z-3681d117]"
+        ],
+        "PartitionFilters": [
+          "[isnotnull(scheduled_month#2367), (scheduled_month#2367 >= 2025-07), (scheduled_month#2367 <= 2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": true,
+      "run": 5,
+      "label": "warm5",
+      "cold": false,
+      "order": 15
+    },
+    {
+      "variant": "diagnostic",
+      "elapsed_s": 0.3140477099996133,
+      "phases_s": {
+        "analysis": 0.046745769000153814,
+        "planning": 0.00957523599936394,
+        "execution": 0.25772670500009554
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 766712,
+          "input_records": 40724,
+          "tasks": 5,
+          "executor_run_time_ms": 148
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 766712,
+            "input_records": 40724,
+            "executor_run_time_ms": 113,
+            "shuffle_write_bytes": 1165
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 14,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 7,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 14,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.fact_appointment"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n37 ms (18 ms, 19 ms, 19 ms (stage 0.0: task 1))",
+            "metadata_time_ms": "24 ms",
+            "bytes_read": "33.4 MiB",
+            "rows_output": "40,724",
+            "partitions_read": "15"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 37.0,
+          "metadata_time_ms": 24.0,
+          "bytes_read": 35022438.4,
+          "rows_output": 40724.0,
+          "partitions_read": 15.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "CatalogFileIndex [file:/opt/medicitas/lake/perf/warehouse/fact_appointment]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_date_key), GreaterThanOrEqual(scheduled_date_key,20250701), LessThanOrEqual(scheduled_date_key,20250731)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,scheduled_date_key:int,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 5,
+      "label": "warm5",
+      "cold": false,
+      "order": 16
+    },
+    {
+      "variant": "initial",
+      "elapsed_s": 0.3171662730001117,
+      "phases_s": {
+        "analysis": 0.04557723900052224,
+        "planning": 0.010094026999468042,
+        "execution": 0.2614950070001214
+      },
+      "rows": 10,
+      "checksum": "33ceec6ae69a7169d0d643404493681a48501f4d5b639a8f8a38ab98e6810f7d",
+      "metrics": {
+        "stage_totals": {
+          "input_bytes": 6051792,
+          "input_records": 475130,
+          "tasks": 5,
+          "executor_run_time_ms": 248
+        },
+        "stages": [
+          {
+            "stage_id": 0,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 2,
+            "input_bytes": 6051792,
+            "input_records": 475130,
+            "executor_run_time_ms": 218,
+            "shuffle_write_bytes": 2323
+          },
+          {
+            "stage_id": 2,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 11,
+            "shuffle_write_bytes": 0
+          },
+          {
+            "stage_id": 4,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 6,
+            "shuffle_write_bytes": 1405
+          },
+          {
+            "stage_id": 7,
+            "name": "collect at /opt/medicitas/analytics-plane/benchmarks/worker.py:79",
+            "status": "COMPLETE",
+            "tasks": 1,
+            "input_bytes": 0,
+            "input_records": 0,
+            "executor_run_time_ms": 13,
+            "shuffle_write_bytes": 0
+          }
+        ],
+        "scan": {
+          "nodes": [
+            "Scan parquet spark_catalog.medicitas_dw_perf.bench_fact_appointment_unpartitioned"
+          ],
+          "raw": {
+            "files_read": "15",
+            "scan_time_ms": "total (min, med, max (stageId: taskId))\n49 ms (23 ms, 26 ms, 26 ms (stage 0.0: task 0))",
+            "metadata_time_ms": "0 ms",
+            "bytes_read": "39.1 MiB",
+            "rows_output": "475,130"
+          },
+          "files_read": 15.0,
+          "scan_time_ms": 49.0,
+          "metadata_time_ms": 0.0,
+          "bytes_read": 40999321.6,
+          "rows_output": 475130.0
+        }
+      },
+      "plan_scan": {
+        "Location": [
+          "InMemoryFileIndex [file:/opt/medicitas/lake/perf/benchmarks/fact_appointment_unpartitioned]"
+        ],
+        "PushedFilters": [
+          "[IsNotNull(scheduled_month), GreaterThanOrEqual(scheduled_month,2025-07), LessThanOrEqual(scheduled_month,2025-07)]"
+        ],
+        "ReadSchema": [
+          "struct<tenant_id:string,status_code:string,lead_time_hours:double,is_booked:int,is_attended:int,is_no_show:int,is_cancelled:int,is_rescheduled:int,scheduled_month:string>"
+        ]
+      },
+      "prunes_partitions": false,
+      "run": 5,
+      "label": "warm5",
+      "cold": false,
+      "order": 17
+    }
+  ]
+}
