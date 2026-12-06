@@ -24,7 +24,7 @@ from medicitas_analytics.infrastructure.control import PublicationJournalReposit
 from medicitas_analytics.infrastructure.spark import create_spark_session
 from medicitas_analytics.infrastructure.staging import CatalogStagedTables
 from medicitas_analytics.infrastructure.warehouse import CatalogPublishedWarehouse, LakePublicationStore
-from medicitas_analytics.jobs.common import EXIT_OK, run_job
+from medicitas_analytics.jobs.common import EXIT_OK, guard_lease, run_job
 
 logger = logging.getLogger("medicitas.jobs.validate_publication")
 
@@ -56,6 +56,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def body() -> int:
         config = AnalyticsConfig.from_environment(space=args.env)
+        guard_lease(config)
         spark = create_spark_session(APP_NAME, config.spark)
         try:
             result = validate_publication_use_case(config, spark).run(args.publication_id)

@@ -19,6 +19,9 @@ class ReadyBatches(Protocol):
     def batches_ready_to_publish(self) -> list[RawBatchRecord]:
         """STAGED (not yet PUBLISHED) batches, in extraction order."""
 
+    def applied_batches(self, batch_ids: Sequence[str] | None = None) -> list[RawBatchRecord]:
+        """STAGED or PUBLISHED batches (all, or the given ones), in extraction order (reprocess)."""
+
 
 class StagedTables(Protocol):
     def read(self, source: Source, batch_ids: Sequence[str]) -> DataFrame:

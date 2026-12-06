@@ -16,6 +16,7 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from medicitas_analytics.domain.errors import DataError
 from medicitas_analytics.config.settings import PostgresConnection
 from medicitas_analytics.domain.batches import ApplyStatus
 from medicitas_analytics.domain.publications import Publication, PublicationStatus, SwapEntry, SwapStatus
@@ -27,7 +28,7 @@ _BUILDABLE = [status.value for status in PublicationStatus if status.is_buildabl
 _COLUMNS = sql.SQL("publication_id, dag_run_id, mode, batch_ids, status, created_at, error")
 
 
-class PublicationStateError(RuntimeError):
+class PublicationStateError(DataError):
     """A publication is not in the state an operation requires."""
 
 
@@ -188,9 +189,10 @@ class PublicationJournalRepository:
                                    "WHERE publication_id = %s").format(self._table("publication")),
                            (PublicationStatus.COMPLETED.value, publication_id))
             cursor.execute(
+                # A reprocess republishes already PUBLISHED batches: they keep their first publication.
                 sql.SQL("UPDATE {} SET status = %s, publication_id = %s, published_at = now() "
-                        "WHERE batch_id = ANY(%s)").format(self._table("warehouse_apply")),
-                (ApplyStatus.PUBLISHED.value, publication_id, list(row[1])),
+                        "WHERE batch_id = ANY(%s) AND status <> %s").format(self._table("warehouse_apply")),
+                (ApplyStatus.PUBLISHED.value, publication_id, list(row[1]), ApplyStatus.PUBLISHED.value),
             )
 
     def statuses(self) -> dict[str, PublicationStatus]:

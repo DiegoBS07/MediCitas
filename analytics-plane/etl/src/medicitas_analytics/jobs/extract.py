@@ -20,7 +20,7 @@ from medicitas_analytics.infrastructure.control import ControlRepository
 from medicitas_analytics.infrastructure.faults import FaultInjector, fault_injector_for
 from medicitas_analytics.infrastructure.oltp import JsonRecordSerializer, OltpReader
 from medicitas_analytics.infrastructure.raw import RawBatchWriter
-from medicitas_analytics.jobs.common import EXIT_OK, run_job
+from medicitas_analytics.jobs.common import EXIT_OK, guard_lease, run_job
 
 logger = logging.getLogger("medicitas.jobs.extract")
 
@@ -49,6 +49,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def body() -> int:
         config = AnalyticsConfig.from_environment(space=args.env, fault_point=args.fault_point)
+        guard_lease(config)
         result = build_extract_batch(config).run(ExtractionMode(args.mode))
         logger.info("extraction finished", extra={"fields": {
             "batch_id": result.batch_id, "space": config.space.value, "records": result.record_counts}})

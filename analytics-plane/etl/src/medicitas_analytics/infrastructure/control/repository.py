@@ -19,13 +19,14 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from medicitas_analytics.domain.errors import DataError
 from medicitas_analytics.config.settings import PostgresConnection
 from medicitas_analytics.domain.batches import ApplyStatus, BatchStatus, ExtractionMode, Snapshot
 
 APPLICATION_NAME = "medicitas-analytics-control"
 
 
-class ControlStateError(RuntimeError):
+class ControlStateError(DataError):
     """A batch is not in the state a transition requires."""
 
 
@@ -267,6 +268,25 @@ class ControlRepository:
         with self._connect() as conn, conn.cursor(row_factory=dict_row) as cursor:
             cursor.execute(query, (BatchStatus.VALIDATED.value, ApplyStatus.STAGED.value))
             return [self._to_record(row) for row in cursor.fetchall()]
+
+    def applied_batches(self, batch_ids: Sequence[str] | None = None) -> list[RawBatchRecord]:
+        """VALIDATED batches whose staging is complete or published (``warehouse_apply`` STAGED or
+        PUBLISHED), in extraction order: the input of a reprocess (precision P1). With
+        ``batch_ids``, only those, and every one of them must qualify."""
+        query = sql.SQL(
+            "SELECT {columns} FROM {raw_batch} WHERE status = %s AND batch_id IN "
+            "(SELECT batch_id FROM {apply} WHERE status = ANY(%s)) AND (%s::text[] IS NULL OR batch_id = ANY(%s)) "
+            "ORDER BY created_at, batch_id"
+        ).format(columns=_BATCH_COLUMNS, raw_batch=self._table("raw_batch"), apply=self._table("warehouse_apply"))
+        wanted = None if batch_ids is None else list(batch_ids)
+        with self._connect() as conn, conn.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(query, (BatchStatus.VALIDATED.value, [ApplyStatus.STAGED.value, ApplyStatus.PUBLISHED.value],
+                                   wanted, wanted))
+            records = [self._to_record(row) for row in cursor.fetchall()]
+        if wanted is not None and len(records) != len(set(wanted)):
+            missing = sorted(set(wanted) - {record.batch_id for record in records})
+            raise ControlStateError(f"batches not staged or published: {missing}")
+        return records
 
     def apply_status(self, batch_id: str) -> ApplyStatus | None:
         with self._connect() as conn:

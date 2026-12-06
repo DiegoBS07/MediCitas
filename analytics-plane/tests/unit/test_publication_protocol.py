@@ -195,3 +195,25 @@ def test_gate_refuses_an_unknown_location(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError, match="unknown location"):
         world.gate.state()
+
+
+def test_the_dag_steps_publish_the_same_way_as_a_single_run(tmp_path: Path) -> None:
+    """Steps lock → swap → refresh → unlock (the DAG's lock_gate, spark_publish,
+    refresh_thrift_metadata, unlock_gate) end in the same state as one publish; each step checks the
+    previous one happened: swapping with the gate open or unlocking before every swap is refused."""
+    world = World(tmp_path, PublicationStatus.VALIDATED)
+    publish = PublishPublication(world.journal, world.protocol)
+
+    with pytest.raises(PublicationStateError, match="gate must be locked"):
+        publish.run(step="swap")
+    publish.run(step="lock")
+    assert (world.gate.state(), world.status()) == ("LOCKED", PublicationStatus.LOCKED)
+    with pytest.raises(PublicationStateError, match="not swapped yet"):
+        publish.run(step="unlock")
+    assert publish.run(step="swap").swapped == 4
+    publish.run(step="refresh")
+    publish.run(step="unlock")
+
+    assert (world.gate.state(), world.status()) == ("OPEN", PublicationStatus.COMPLETED)
+    assert world.points_at_new()
+    assert publish.run(step="lock") is None  # nothing open any more

@@ -103,9 +103,12 @@ class BuildDimensions:
         self._monotonic = monotonic
 
     def run(self, run_id: str, dag_run_id: str | None = None, publication_id: str | None = None,
-            mode: str | None = None) -> DimensionBuildResult | None:
+            mode: str | None = None, batch_ids: Sequence[str] | None = None) -> DimensionBuildResult | None:
+        """``batch_ids``: apply these already staged or published batches instead of the STAGED ones
+        (``mode=reprocess``, precision P1); an empty sequence means every applied batch."""
         started = self._monotonic()
-        batches = self._batches.batches_ready_to_publish()
+        batches = (self._batches.batches_ready_to_publish() if batch_ids is None
+                   else self._batches.applied_batches(batch_ids or None))
         if not batches:
             logger.info("no staged batches to publish", extra={"fields": {"run_id": run_id}})
             return None

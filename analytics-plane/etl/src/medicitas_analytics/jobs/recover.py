@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from medicitas_analytics.application.publication import RecoverPublications
 from medicitas_analytics.config import AnalyticsConfig
 from medicitas_analytics.config.settings import FAULT_POINT_VARIABLE
-from medicitas_analytics.jobs.common import EXIT_OK, run_job
+from medicitas_analytics.jobs.common import EXIT_OK, guard_recovery, run_job
 from medicitas_analytics.jobs.publication_wiring import publication_services
 
 logger = logging.getLogger("medicitas.jobs.recover")
@@ -37,6 +37,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # The fault point (if any) belongs to the publish task, never to its recovery.
         environ = {key: value for key, value in os.environ.items() if key != FAULT_POINT_VARIABLE}
         config = AnalyticsConfig.from_environment(space=args.env, environ=environ)
+        guard_recovery(config)
         services = publication_services(config)
         with services.runner:
             result = RecoverPublications(services.journal, services.protocol, services.gate, services.catalog).run()

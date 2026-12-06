@@ -14,6 +14,7 @@ import logging
 import zlib
 from dataclasses import dataclass
 
+from medicitas_analytics.domain.errors import DataError
 from medicitas_analytics.domain.batches import BatchStatus, ExtractionMode
 from medicitas_analytics.domain.manifest import BatchManifest, ManifestError
 from medicitas_analytics.domain.sources import ALL_SOURCES
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 EXPECTED_SOURCES = frozenset(spec.source.value for spec in ALL_SOURCES)
 
 
-class ValidationError(RuntimeError):
+class ValidationError(DataError):
     """The requested batch cannot be validated (unknown id or wrong state)."""
 
 

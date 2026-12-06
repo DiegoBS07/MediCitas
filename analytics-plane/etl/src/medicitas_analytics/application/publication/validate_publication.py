@@ -21,6 +21,7 @@ from typing import Protocol
 
 from pyspark.sql import DataFrame, SparkSession
 
+from medicitas_analytics.domain.errors import DataError
 from medicitas_analytics.application.publication.checks import PartitionCount, check_publication
 from medicitas_analytics.application.publication.meta import build_load_status, build_pipeline_runs
 from medicitas_analytics.application.publication.ports import PublicationJournal
@@ -43,7 +44,7 @@ logger = logging.getLogger(__name__)
 META_TABLES: tuple[str, ...] = tuple(META_SCHEMAS)
 
 
-class PublicationValidationError(RuntimeError):
+class PublicationValidationError(DataError):
     """The publication breaks a check; it was marked FAILED and nothing was published."""
 
 

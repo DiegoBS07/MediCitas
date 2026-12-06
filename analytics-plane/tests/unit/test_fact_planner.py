@@ -353,3 +353,53 @@ def test_planned_rows_pass_uniqueness_and_foreign_key_checks(spark: SparkSession
     checks = {violation.check for violation in fact_violations(broken, dimensions)}
     assert checks == {"(tenant_id, appointment_id) is not unique", "service_key has no row in dim_service"}
     plan.release()
+
+
+@pytest.mark.e2("E2-6")
+@pytest.mark.e2("E2-8")
+def test_reprocess_rebuilds_a_period_with_the_latest_global_versions(
+        spark: SparkSession, professionals: DataFrame) -> None:
+    """Precision P1: mode=reprocess rebuilds whole months from every staged batch, without editing
+    code. Preparation: October (1 cancelled at version 2, 3) and November (2) published from two batches.
+    Expected for the period 2026-10: only October is rebuilt, every October appointment is rewritten
+    (updated) with its latest version (1 stays cancelled: the older version 1 never wins), November is
+    untouched and the rebuilt rows equal what was published (same content, new published_at)."""
+    rows = [appointment(1), appointment(2, starts="2026-11-10T15:00:00+00:00"),
+            appointment(3, starts="2026-10-25T16:00:00+00:00"),
+            appointment(1, batch_id=BATCH_2, version=2, status="cancelled", cancelled_at="2026-10-19T20:00:00+00:00")]
+    staged_all = staged_appointments(spark, rows)
+    first = FactPlanner(PUBLISHED_AT).plan(staged_all, [BATCH_1, BATCH_2], empty(spark, FACT_APPOINTMENT), professionals)
+    published = _publish(first, empty(spark, FACT_APPOINTMENT))
+
+    later = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    plan = FactPlanner(later).rebuild(staged_appointments(spark, rows), [BATCH_1, BATCH_2], published, professionals,
+                                      months=["2026-10"])
+
+    assert plan.months == (OCTOBER,)
+    assert (plan.counts.updated, plan.counts.inserted, plan.counts.staged) == (2, 0, 2)
+    rebuilt = _facts(plan.rows)
+    assert set(rebuilt) == {"1", "3"} and rebuilt["1"]["status_code"] == "cancelled"
+    assert rebuilt["1"]["applied_version"] == 2 and rebuilt["1"]["published_at_utc"] == "2026-12-07 12:00:00"
+    before = _facts(published)
+    for number in ("1", "3"):
+        assert {k: v for k, v in rebuilt[number].items() if k != "published_at_utc"} == \
+            {k: v for k, v in before[number].items() if k != "published_at_utc"}
+    plan.release()
+
+
+@pytest.mark.e2("E2-6")
+def test_reprocess_by_batches_rebuilds_the_months_of_their_appointments(
+        spark: SparkSession, professionals: DataFrame) -> None:
+    rows = [appointment(1), appointment(2, batch_id=BATCH_2, starts="2026-11-10T15:00:00+00:00")]
+    staged_all = staged_appointments(spark, rows)
+    published = _publish(FactPlanner(PUBLISHED_AT).plan(staged_all, [BATCH_1, BATCH_2],
+                                                        empty(spark, FACT_APPOINTMENT), professionals),
+                         empty(spark, FACT_APPOINTMENT))
+
+    plan = FactPlanner(PUBLISHED_AT).rebuild(staged_all, [BATCH_1, BATCH_2], published, professionals,
+                                             scope_batches=[BATCH_2])
+
+    assert plan.months == (NOVEMBER,) and set(_facts(plan.rows)) == {"2"}
+    plan.release()
+    with pytest.raises(ValueError):
+        FactPlanner(PUBLISHED_AT).rebuild(staged_all, [BATCH_1], published, professionals)

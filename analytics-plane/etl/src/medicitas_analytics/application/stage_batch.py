@@ -31,6 +31,7 @@ from typing import Protocol
 
 from pyspark.sql import DataFrame
 
+from medicitas_analytics.domain.errors import DataError
 from medicitas_analytics.application.staging import AppointmentStaging, SourceStaging, clinic_timezones
 from medicitas_analytics.domain.reconciliation import StageCounts
 from medicitas_analytics.domain.schemas import QUARANTINE_TABLE, STAGING_TABLES
@@ -49,7 +50,7 @@ logger = logging.getLogger(__name__)
 DIMENSION_SOURCES: tuple[Source, ...] = (Source.CLINICS, Source.PROFESSIONALS, Source.SERVICES, Source.SPECIALTIES)
 
 
-class StagingError(RuntimeError):
+class StagingError(DataError):
     """A batch cannot be staged consistently (counts do not match the manifest or do not reconcile)."""
 
 

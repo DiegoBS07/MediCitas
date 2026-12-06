@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from medicitas_analytics.application.publication import CollectPublications
 from medicitas_analytics.application.publication.gc import DEFAULT_KEEP
 from medicitas_analytics.config import AnalyticsConfig
-from medicitas_analytics.jobs.common import EXIT_OK, run_job
+from medicitas_analytics.jobs.common import EXIT_OK, guard_lease, run_job
 from medicitas_analytics.jobs.publication_wiring import publication_services
 
 logger = logging.getLogger("medicitas.jobs.gc_publications")
@@ -37,6 +37,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def body() -> int:
         config = AnalyticsConfig.from_environment(space=args.env)
+        guard_lease(config)
         services = publication_services(config)
         with services.runner:
             result = CollectPublications(config.lake, services.catalog, services.journal, args.keep).run(args.dry_run)

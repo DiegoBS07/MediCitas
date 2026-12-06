@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 
+from medicitas_analytics.domain.errors import DataError
 from medicitas_analytics.domain.warehouse import (
     DIM_PROFESSIONAL,
     DIMENSION_BUSINESS_KEYS,
@@ -45,7 +46,7 @@ class DimensionViolation:
         return f"{self.table}: {self.check} ({self.rows} rows, e.g. {', '.join(self.examples)})"
 
 
-class DimensionValidationError(RuntimeError):
+class DimensionValidationError(DataError):
     def __init__(self, violations: list[DimensionViolation]) -> None:
         super().__init__("invalid dimensions: " + "; ".join(str(violation) for violation in violations))
         self.violations = violations

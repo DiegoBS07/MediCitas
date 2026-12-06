@@ -864,6 +864,10 @@ services:
       # Tests only (Etapa 3 extraction contract): the scheduler runtime login, used to update an
       # appointment through the service's actor role inside a transaction that is rolled back.
       SCH_DB_APP_PASSWORD: ${SCH_DB_APP_PASSWORD}
+      # Tests only (Etapa 8, step 8.7): trigger and inspect DAG runs through the Airflow REST API.
+      AIRFLOW_API_URL: http://airflow-api-server:8080
+      AIRFLOW_ADMIN_USERNAME: ${AIRFLOW_ADMIN_USERNAME}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
     volumes:
       - lakehouse:/opt/medicitas/lake
       - ./analytics-plane:/opt/medicitas/analytics-plane:ro

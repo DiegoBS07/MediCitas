@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
+from medicitas_analytics.domain.errors import DataError
 from medicitas_analytics.domain.warehouse import (
     DIM_APPOINTMENT_STATUS,
     DIM_CLINIC,
@@ -57,7 +58,7 @@ class FactViolation:
         return f"{self.check} ({self.rows} rows, e.g. {', '.join(self.examples)})"
 
 
-class FactValidationError(RuntimeError):
+class FactValidationError(DataError):
     def __init__(self, violations: list[FactViolation]) -> None:
         super().__init__("invalid fact rows: " + "; ".join(str(violation) for violation in violations))
         self.violations = violations

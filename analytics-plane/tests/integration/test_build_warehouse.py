@@ -161,7 +161,7 @@ def test_a_retried_dimension_build_reuses_the_staged_publication(
 def test_build_facts_refuses_an_unknown_publication(clean_warehouse_space: AnalyticsConfig) -> None:
     result = run_spark_job(facts_job.__file__, "--publication-id", "pub-20261206T000000Z-00000000")
 
-    assert result.returncode == 1, output(result)[-2000:]
+    assert result.returncode == 3, output(result)[-2000:]  # a state error: not retryable (Etapa 8)
     assert "does not exist" in output(result)
 
 

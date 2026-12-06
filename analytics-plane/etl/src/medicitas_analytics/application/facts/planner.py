@@ -106,9 +106,9 @@ class FactPlanner:
     def __init__(self, published_at: datetime) -> None:
         self._published_at = published_at
 
-    def plan(self, staged: DataFrame, batch_ids: Sequence[str], published: DataFrame,
-             professionals: DataFrame) -> FactPlan:
-        index = published.select(
+    @staticmethod
+    def _index(published: DataFrame) -> DataFrame:
+        return published.select(
             *KEY,
             F.col(FACT_PARTITION_COLUMN).alias("p_month"),
             F.col("applied_version").alias("p_version"),
@@ -116,11 +116,52 @@ class FactPlanner:
             F.col("rescheduled_to_appointment_id").alias("p_to"),
             F.col("created_at_utc").alias("p_created"),
         )
+
+    def plan(self, staged: DataFrame, batch_ids: Sequence[str], published: DataFrame,
+             professionals: DataFrame) -> FactPlan:
+        index = self._index(published)
         classified = (with_batch_order(staged, batch_ids)
                       .withColumn(_RANK, latest_first(KEY, versioned=True))
                       .join(index, list(KEY), "left")
                       .withColumn(CHANGE_COLUMN, _change(F.col(_RANK), F.col("version"), F.col("p_version")))
                       .persist())
+        return self._assemble(classified, index, published, professionals, staged_count=staged.count())
+
+    def rebuild(self, staged: DataFrame, batch_ids: Sequence[str], published: DataFrame, professionals: DataFrame,
+                months: Sequence[str] | None = None, scope_batches: Sequence[str] | None = None) -> FactPlan:
+        """Reprocess (precision P1 of the decision): rebuilds whole partitions from the staged
+        batches, whatever was applied before. ``batch_ids`` should be every applied batch, so the
+        latest version of each appointment is global (a reprocess never reverts a newer version).
+        The scope is the scheduled ``months`` given, or the months of the latest versions of the
+        appointments in ``scope_batches``; months where those appointments are published now are
+        added, so an appointment that moved is rebuilt on both sides. Every appointment of the scope
+        is rewritten (``UPDATED``, or ``INSERTED`` if it was missing) with fresh dimension keys."""
+        if (months is None) == (scope_batches is None):
+            raise ValueError("give either the months or the batches of the reprocess scope")
+        index = self._index(published)
+        ranked = with_batch_order(staged, batch_ids).withColumn(_RANK, latest_first(KEY, versioned=True))
+        latest = ranked.where(F.col(_RANK) == 1)
+        if months is None:
+            scoped = staged.where(F.col("batch_id").isin(*scope_batches)).select(*KEY).distinct()
+            targets = latest.join(scoped, list(KEY)).select(FACT_PARTITION_COLUMN)
+        else:
+            targets = latest.sparkSession.createDataFrame([(month,) for month in months], f"{FACT_PARTITION_COLUMN} string")
+        base = sorted({row[0] for row in targets.distinct().collect()})
+        moved = (latest.join(index.where(F.col("p_month").isin(*base)), list(KEY)).select(FACT_PARTITION_COLUMN)
+                 .unionByName(latest.where(F.col(FACT_PARTITION_COLUMN).isin(*base)).join(index, list(KEY))
+                              .select(F.col("p_month").alias(FACT_PARTITION_COLUMN)))) if base else None
+        scope = sorted(set(base) | ({row[0] for row in moved.distinct().collect()} if moved is not None else set()))
+        classified = (latest.where(F.col(FACT_PARTITION_COLUMN).isin(*scope)) if scope else latest.limit(0)) \
+            .join(index, list(KEY), "left") \
+            .withColumn(CHANGE_COLUMN, F.when(F.col("p_version").isNull(), F.lit(FactChange.INSERTED.value))
+                        .otherwise(F.lit(FactChange.UPDATED.value))) \
+            .persist()
+        return self._assemble(classified, index, published, professionals, staged_count=classified.count())
+
+    def _assemble(self, classified: DataFrame, index: DataFrame, published: DataFrame, professionals: DataFrame,
+                  staged_count: int) -> FactPlan:
+        """Rows of every affected partition from the classified staged appointments (``classified`` is
+        persisted by the caller and released with the plan)."""
         changed = classified.where(F.col(CHANGE_COLUMN).isin(FactChange.INSERTED.value, FactChange.UPDATED.value))
         unchanged_published = index.join(changed.select(*KEY), list(KEY), "left_anti")
 
@@ -145,7 +186,7 @@ class FactPlanner:
 
         changes = {row[CHANGE_COLUMN]: row["count"]
                    for row in classified.groupBy(CHANGE_COLUMN).count().collect()}
-        counts = FactCounts.from_changes(staged=staged.count(), changes=changes, relinked=relinked.count(),
+        counts = FactCounts.from_changes(staged=staged_count, changes=changes, relinked=relinked.count(),
                                          partitions_affected=len(months))
         return FactPlan(rows=rows, months=months, stale=self._stale(classified), counts=counts,
                         _persisted=[classified, relinked])

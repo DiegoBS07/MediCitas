@@ -692,3 +692,94 @@ python -m medicitas_analytics.jobs.gc_publications [--env …] [--keep 3] [--dry
 
 - **Etapa 8:** el DAG llama a `recover` primero; luego `spark_validate_publication` (Spark) y `spark_publish` → `python -m medicitas_analytics.jobs.publish`, que ya cierra la compuerta, hace los swaps, el `REFRESH` y abre la compuerta (las tareas `lock_gate`/`refresh_thrift_metadata`/`unlock_gate` del diseño del DAG pueden quedar como pasos de `publish` o envolver los mismos casos de uso). `gc_publications` al final. Código 1 de `validate_publication` es un fallo de datos (publicación `FAILED`, no reintentable); código 1 de `publish` deja la compuerta cerrada hasta que corra `recover`. El parámetro `fault_point` del DAG se pasa a `publish --fault-point`.
 - **Etapa 9:** Superset debe leer solo `v_appointment_analytics`, `v_load_status` (RLS por `tenant_id`) y `v_pipeline_operations` (administradores). Mientras la compuerta esté cerrada las consultas fallan con el mensaje de la compuerta y Superset no cachea el error.
+
+## Etapa 8 — DAG completo de Airflow
+
+`dags/medicitas_olap_pipeline.py` orquesta todo el pipeline: un DAG parametrizado (D06.2), horario, pausado al crearse y sin catch-up (D06.7). Tiene una tarea por fase, el estado vive en la base de control y por XCom solo viajan identificadores (D06.3). La concurrencia se controla con `max_active_runs=1` más el lease (D06.4); los reintentos usan backoff exponencial sobre tareas idempotentes (D06.5), y cada corrida deja su `run_metrics` y logs estructurados (D06.6).
+
+```
+recover_pending_publication → acquire_pipeline_lease (setup) → choose_input (rama por mode)
+  ├─ incremental | initial : extract_batch → validate_raw_batch (batch_id por XCom)
+  ├─ fixture               : register_fixture_batches → validate_fixture_batches
+  └─ reprocess             : select_reprocess_scope
+→ spark_stage_batch → spark_build_dimensions → spark_build_facts → spark_validate_publication
+→ lock_gate → spark_publish → refresh_thrift_metadata → unlock_gate
+→ invalidate_superset_cache → gc_publications
+→ record_run_metrics (teardown) → release_pipeline_lease (teardown)
+```
+
+### Parámetros (JSON Schema, validados por la UI y la API; reglas cruzadas en `jobs/orchestration.py`)
+
+| Parámetro | Valores | Regla |
+|---|---|---|
+| `mode` | `incremental` (por defecto), `initial`, `reprocess`, `fixture` | — |
+| `env` | `main` (por defecto), `test`, `perf` | Espacio de C1 |
+| `period_from` / `period_to` | `YYYY-MM` | `reprocess`: ambos, en orden |
+| `batch_ids` | lista | `reprocess`: alternativa al periodo (lotes ya aplicados) |
+| `fixture_path` | carpeta | `fixture`: obligatorio y solo en `test`/`perf` |
+| `fault_point` | puntos de C12 (`punto[:N]`) | Solo en `test`/`perf`; llega a sus jobs **solo en el primer intento** |
+
+```
+airflow dags trigger medicitas_olap_pipeline --conf '{"mode":"incremental"}'
+airflow dags trigger medicitas_olap_pipeline --conf '{"mode":"reprocess","period_from":"2026-10","period_to":"2026-11"}'
+POST /api/v2/dags/medicitas_olap_pipeline/dagRuns   {"dag_run_id": "...", "logical_date": null, "conf": {...}}
+```
+
+### Código (pasos 8.1–8.6)
+
+| Capa | Módulo | Responsabilidad |
+|---|---|---|
+| `dags/` | `medicitas_olap_pipeline.py` | El DAG. `PipelineJobOperator` es un `BashOperator` que ejecuta un job en su propio proceso (`spark-submit` para los de Spark, `python -m` para el resto) y decide según el código de salida: 1 → `AirflowException`, que se reintenta; 2 o 3 → `AirflowFailException`, que falla sin reintentos. Las tareas de control (lease, rama, alcance del reproceso, registro final) son `@task`. Los valores que se interpolan en Bash pasan por el filtro `shell` (`shlex.quote`) |
+| `jobs/` | `orchestration.py` | Reglas sin Airflow, probadas aparte: parámetros (`PIPELINE_PARAMS`, `PipelineParams.parse`), meses de un periodo, comando de cada job y clasificación del código de salida |
+| | `common.py` | Código de salida 3 (`DataError`, no reintentable); `guard_lease`/`guard_recovery`: cada job que escribe verifica el lease de la corrida (`MEDICITAS_LEASE_OWNER`) |
+| | `register_fixtures.py`, `invalidate_superset_cache.py`, `record_run_metrics.py` | Modo `fixture`, invalidación de caché (8.5) y estado final de la corrida |
+| `domain/` | `errors.py` | `DataError`: base de los errores de datos o estado (validaciones, conciliación, publicación, lease) |
+| `application/` | `register_fixture_batches.py` | Registro de lotes preparados con el protocolo normal (copia a `raw/` + `WRITING` → `COMPLETE`; luego `validate_raw`) |
+| | `facts/planner.py` (`rebuild`), `facts/build_facts.py` (`RebuildScope`), `dimensions/build_dimensions.py` (`batch_ids`) | Reproceso (P1): reconstrucción completa de los meses del alcance desde todos los lotes de staging, con la versión máxima global de cada cita |
+| | `publication/protocol.py`, `publication/publish.py` | El roll-forward en cuatro pasos (`lock`, `swap`, `refresh`, `unlock`), uno por tarea del DAG; `publish --step` |
+| `infrastructure/` | `control/lease.py` | Lease: fila en `pipeline_lease` con expiración, tomada bajo `pg_try_advisory_xact_lock`; verificación con renovación, liberación solo por su dueño, toma de un lease vencido |
+| | `superset/cache.py` | `PUT /api/v1/dataset/{id}` sobre los datasets expuestos (decisión de la Etapa 0) |
+
+### Comportamiento
+
+- **Errores de datos o estado** (lote inválido, staging que no concilia, publicación que no valida o en estado incorrecto, lease ajeno, fixture mal formado): el job sale con 3 y la tarea falla en su primer intento. **Fallas transitorias** (conexión, proceso terminado, falla inyectada): salen con 1 y se reintentan 2 veces con backoff exponencial desde 30 s.
+- **Lease.** `acquire_pipeline_lease` lo toma como `setup`, reintentándolo hasta 3 veces si está ocupado. Todo job que escribe lo verifica y lo renueva, y `release_pipeline_lease` lo libera como `teardown`. `recover_pending_publication` corre antes del lease (D06.2): solo se niega si otra corrida viva lo tiene, porque recuperar una publicación en curso la corrompería. Un lease vencido (una corrida que murió) lo toma la siguiente, cuya primera tarea recupera.
+- **`record_run_metrics`** y **`release_pipeline_lease`** son *teardowns*: corren aunque algo haya fallado y no ocultan la falla (el estado de la corrida lo deciden las tareas de trabajo). `record_run_metrics` lee los estados de las tareas (`get_task_states` del Task SDK) y deja `SUCCESS` o `FAILED` con `finished_at`.
+- **Reproceso** (`mode=reprocess`, P1). No extrae. `spark_build_dimensions --batch-ids=all` usa todos los lotes aplicados y `spark_build_facts --rebuild-months=…` (o `--rebuild-batches=…`) reconstruye esos meses completos, más los meses donde estén publicadas hoy esas citas, con el mismo diario, validación y compuerta. Los lotes ya `PUBLISHED` conservan su primera publicación.
+- **Fixture.** `register_fixture_batches` espera `<fixture_path>/<batch_id>/<fuente>/` con `part-*.jsonl.gz` y el manifiesto C3 en cada fuente (la misma forma que `raw/_incoming`), con id `fixture-<UTC>-<n>`, `snapshot` y `xmin_to`. Se rechaza en `main`.
+- **Caché de Superset.** Solo en `main`. Antes de la Etapa 9 no existen la cuenta del pipeline ni los datasets: la tarea registra `account_not_provisioned` o `no_datasets` y termina con éxito.
+- Sin lotes nuevos que publicar, `build_dimensions` no abre publicación y las tareas siguientes no hacen nada.
+
+### Detalles de implementación (sin cambio de arquitectura)
+
+- **Tareas que corren jobs.** Las de publicación (`lock_gate`…`unlock_gate`), `recover` y `gc` usan el mismo `PipelineJobOperator` que las de Spark (`python -m` en lugar de `spark-submit`). Así todas comparten la regla del código de salida y los logs JSON del job. Las tareas `@task` quedan para lo que no es un job (lease, rama, alcance, registro final).
+- **`fault_point` solo en el primer intento** (`ti.try_number == 1` en la plantilla). Con eso, una falla inyectada demuestra un reintento exitoso, en lugar de repetirse en cada intento.
+- `ExtractionError`, `StagingError`, `ValidationError` (crudo), `DimensionValidationError`, `FactBuildError`, `FactValidationError`, `PublicationValidationError`, `PublicationStateError`, `ControlStateError`, `LeaseError` y `FixtureError` heredan de `DataError`.
+- `docker-compose.yml`: el servicio de pruebas `analytics-tests` recibe `AIRFLOW_API_URL` y las credenciales de admin de Airflow, para disparar y seguir corridas por la API REST (paso 8.7). Ningún otro servicio cambia.
+
+### Pruebas (paso 8.7)
+
+| Archivo | Marcadores | Qué prueba |
+|---|---|---|
+| `tests/unit/test_orchestration.py` | `e2("E2-6")` | Parámetros por defecto e inconsistentes (modo, espacio, falla en `main`, fixture sin ruta, alcance del reproceso, periodo invertido); meses de un periodo; falla solo para sus jobs; código de salida → reintento o falla; comandos con literales entre comillas y plantillas intactas; el DAG parseado por Airflow: cron horario, sin catch-up, pausado al crear, `max_active_runs=1`, reintentos con backoff, orden de fases, rama por modo, setup/teardowns, lease y falla solo en el primer intento |
+| `tests/unit/test_publication_protocol.py` (nueva prueba) | `e2("E2-8")`, `ca("CA4")` | Los cuatro pasos del DAG publican igual que una corrida de `publish`; `swap` con la compuerta abierta y `unlock` con entradas pendientes se rechazan |
+| `tests/unit/test_fact_planner.py` (nuevas pruebas) | `e2("E2-6")`, `e2("E2-8")` | Reproceso de un periodo (solo ese mes, con la última versión global; el contenido coincide con lo publicado salvo `published_at_utc`) y por lotes (los meses de sus citas) |
+| `tests/unit/test_superset_cache.py` | `e2("E2-9")` | `PUT` solo sobre los datasets expuestos del esquema `main`; sin cuenta o sin datasets termina sin hacer nada; un 5xx se propaga para reintentar |
+| `tests/integration/test_pipeline_dag.py` | `e2("E2-6")`, `e2("E2-4")`, `ca("CA2")`, `ca("CA3")`, `ca("CA4")` | Lease (exclusión, verificación, liberación, toma tras vencer, recuperación bloqueada por un lease ajeno); un job sin el lease de su corrida sale con 3; registro de fixtures (copia + `COMPLETE`, `validate_raw` → `VALIDATED`, idempotente, rechazo en `main`). **Corridas reales por la API REST en el espacio `test`:** (1) entrada inválida → `register_fixture_batches` falla en el primer intento, las dependientes `upstream_failed`, la corrida `failed`, los teardowns registran `FAILED` y liberan el lease; (2) disparo manual con parámetros (`initial`) y `fault_point=stage.after_write` → el staging falla una vez y el reintento lo completa, corrida `success`, `run_metrics` completo, la vista coincide con las válidas; (3) dos disparos simultáneos → el segundo espera y empieza cuando termina el primero, ambos `success`; después un reproceso de todos los meses publicados → publicación `reprocess` `COMPLETED`, mismas citas visibles |
+
+### Verificación (criterios de aceptación de la Etapa 8, 2026-12-06)
+
+| Criterio | Resultado |
+|---|---|
+| `airflow dags trigger medicitas_olap_pipeline --conf '{"mode":"incremental"}'` termina en `success` tras crear/cancelar una cita vía API gateway, y el cambio aparece en `v_appointment_analytics` | ✅ Token de Keycloak de la recepcionista de la clínica 1 (cliente `medicitas-cli`). `POST /api/v1/appointments/af064701-…/cancel` por el gateway → **200**; en la vista estaba `booked`, versión 1. `airflow dags trigger … --run-id acceptance_etapa8 --conf '{"mode":"incremental"}'` → `success`; en `v_appointment_analytics` la cita queda `cancelled`, `applied_version` 2, `is_cancelled` 1, `cancelled_date_key` 20261206; `v_load_status` muestra la nueva publicación; `run_metrics`: `SUCCESS`, 2 leídas = 2 válidas = 2 actualizadas, 1 partición |
+| Pruebas de 8.7 | ✅ `docker compose run --rm analytics-tests pytest` → 402 passed (Etapas 2–8, con las corridas reales del DAG) |
+| Historial de ejecuciones visible en la UI | ✅ Corridas `manual__…`, `scheduled__…`, `acceptance_etapa8` y las `it_*` de las pruebas, con estado, duración e intentos por tarea en la UI y la API (`GET /api/v2/dags/medicitas_olap_pipeline/dagRuns`) |
+| Suite Vitest de la Etapa 1 (la etapa toca `docker-compose.yml`, solo el entorno de `analytics-tests`) | ✅ Unitarias 93/93 e integración 98/98, en `node:24` con red de host sobre una copia y un *shim* de `docker compose`/`inspect` que actúa sobre los contenedores existentes sin recrearlos. Los desarrolladores lo repiten con `npm test` en su host (§0.8) |
+
+El DAG queda **pausado**, como se crea (D06.7). Despausarlo activa las corridas horarias sobre `main`.
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 9:** al provisionar la cuenta `SUPERSET_PIPELINE_USERNAME` con `can_write on Dataset`, `invalidate_superset_cache` pasa sola de `account_not_provisioned` a `invalidated`. Conviene que un 401 deje de considerarse "aún sin cuenta" una vez provisionada (hoy se registra como advertencia).
+- **Etapa 10:** el conjunto de control se carga con `mode=fixture` y `env=test`; cada lote va en `<fixture_path>/fixture-<UTC>-<n>/<fuente>/` con partes y manifiesto C3 (`snapshot`, `xmin_to`).
+- **Etapa 11:** el conjunto de rendimiento puede registrarse igual (modo `perf` de los ids si el generador escribe en `raw/` directamente, o como fixtures en `env=perf`).

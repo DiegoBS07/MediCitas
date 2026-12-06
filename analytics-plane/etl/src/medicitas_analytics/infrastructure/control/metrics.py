@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import psycopg
 from psycopg import sql
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from medicitas_analytics.config.settings import PostgresConnection
@@ -146,3 +147,24 @@ class RunMetricsRepository:
                 .format(sql.Identifier(self._schema, "run_metrics")), (publication_id,),
             ).fetchall()
         return [RunSummary(*row) for row in rows]
+
+    def finish(self, run_id: str, dag_run_id: str | None, mode: str, status: str,
+               durations: dict[str, float] | None = None) -> None:
+        """Final status and ``finished_at`` of a run (DAG task ``record_run_metrics``, which runs even
+        when the run failed: a run that failed before staging still gets its row)."""
+        with self._connect() as conn:
+            conn.execute(
+                sql.SQL(
+                    "INSERT INTO {table} AS m (run_id, dag_run_id, mode, status, task_durations, finished_at) "
+                    "VALUES (%s, %s, %s, %s, %s, now()) ON CONFLICT (run_id) DO UPDATE SET "
+                    "dag_run_id = COALESCE(EXCLUDED.dag_run_id, m.dag_run_id), status = EXCLUDED.status, "
+                    "task_durations = m.task_durations || EXCLUDED.task_durations, finished_at = now()"
+                ).format(table=sql.Identifier(self._schema, "run_metrics")),
+                (run_id, dag_run_id, mode, status, Jsonb({key: round(value, 3) for key, value in (durations or {}).items()})),
+            )
+
+    def get(self, run_id: str) -> dict | None:
+        with self._connect() as conn, conn.cursor(row_factory=dict_row) as cursor:
+            cursor.execute(sql.SQL("SELECT * FROM {} WHERE run_id = %s").format(
+                sql.Identifier(self._schema, "run_metrics")), (run_id,))
+            return cursor.fetchone()

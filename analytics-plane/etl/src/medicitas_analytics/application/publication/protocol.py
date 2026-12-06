@@ -25,6 +25,7 @@ import logging
 from medicitas_analytics.application.publication.gate import PublicationGate
 from medicitas_analytics.application.publication.ports import CatalogWriter, PublicationJournal
 from medicitas_analytics.domain.publications import Publication, PublicationStatus, SwapEntry, SwapStatus
+from medicitas_analytics.infrastructure.control.publications import PublicationStateError
 from medicitas_analytics.infrastructure.faults import FaultInjector, FaultPoint, NoOpFaultInjector
 
 logger = logging.getLogger(__name__)
@@ -64,32 +65,64 @@ class PublicationProtocol:
 
     # -- whole publication ----------------------------------------------------------------------------
     def roll_forward(self, publication: Publication) -> int:
-        """Finishes the publication; returns how many entries were swapped now."""
-        pid = publication.publication_id
-        if publication.status not in ROLL_FORWARD_STATUSES:
-            raise ValueError(f"publication {pid} is {publication.status.value}: only a validated one rolls forward")
-        self._gate.lock()
-        if publication.status is PublicationStatus.VALIDATED:
-            self._journal.advance(pid, [PublicationStatus.VALIDATED], PublicationStatus.LOCKED)
-        if publication.status is not PublicationStatus.SWAPPING:
-            self._journal.advance(pid, [PublicationStatus.LOCKED], PublicationStatus.SWAPPING)
+        """Finishes the publication (the four steps below in order); returns the swaps done now."""
+        self.lock(publication)
+        swapped = self.swap(publication)
+        self.refresh(publication)
+        self.finish(publication)
+        return swapped
 
-        entries = self._journal.entries(pid)
+    # -- steps of the roll forward (DAG tasks lock_gate, spark_publish, refresh_thrift_metadata,
+    #    unlock_gate; each one idempotent and valid from the state the previous one leaves) ---------
+    def _current(self, publication: Publication) -> PublicationStatus:
+        pid = publication.publication_id
+        current = self._journal.get(pid)
+        status = publication.status if current is None else current.status
+        if status not in ROLL_FORWARD_STATUSES:
+            raise PublicationStateError(f"publication {pid} is {status.value}: only a validated one rolls forward")
+        return status
+
+    def lock(self, publication: Publication) -> None:
+        """Closes the gate; VALIDATED → LOCKED."""
+        status = self._current(publication)
+        self._gate.lock()
+        if status is PublicationStatus.VALIDATED:
+            self._journal.advance(publication.publication_id, [PublicationStatus.VALIDATED], PublicationStatus.LOCKED)
+
+    def swap(self, publication: Publication) -> int:
+        """LOCKED → SWAPPING; swaps every PENDING entry (gate must be closed). Returns swaps done."""
+        pid = publication.publication_id
+        status = self._current(publication)
+        if status is PublicationStatus.VALIDATED or not self._gate.is_locked():
+            raise PublicationStateError(f"publication {pid}: the gate must be locked before swapping")
+        if status is PublicationStatus.LOCKED:
+            self._journal.advance(pid, [PublicationStatus.LOCKED], PublicationStatus.SWAPPING)
         swapped = 0
-        for entry in entries:
+        for entry in self._journal.entries(pid):
             if entry.status is not SwapStatus.PENDING:
                 continue
             self._forward(entry)
             self._journal.mark_entry(pid, entry, SwapStatus.SWAPPED)
             swapped += 1
             self._faults.reached(FaultPoint.PUBLISH_AFTER_K_SWAPS, swapped)
-        self._refresh(entries)
+        return swapped
+
+    def refresh(self, publication: Publication) -> None:
+        """``REFRESH TABLE`` of every table the publication touches (Thrift Server caches)."""
+        self._refresh(self._journal.entries(publication.publication_id))
+
+    def finish(self, publication: Publication) -> None:
+        """Every entry swapped → journal and batches COMPLETED/PUBLISHED, then the gate opens."""
+        pid = publication.publication_id
+        self._current(publication)
+        entries = self._journal.entries(pid)
+        pending = [entry for entry in entries if entry.status is not SwapStatus.SWAPPED]
+        if pending:
+            raise PublicationStateError(f"publication {pid}: {len(pending)} entries are not swapped yet")
         self._faults.reached(FaultPoint.PUBLISH_BEFORE_UNLOCK)
         self._journal.complete(pid)
         self._gate.unlock()
-        logger.info("publication completed", extra={"fields": {
-            "publication_id": pid, "entries": len(entries), "swapped_now": swapped}})
-        return swapped
+        logger.info("publication completed", extra={"fields": {"publication_id": pid, "entries": len(entries)}})
 
     def roll_back(self, publication: Publication) -> int:
         """Undoes the publication; returns how many swaps were reverted. Leaves the gate locked if

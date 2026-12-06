@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from medicitas_analytics.domain.errors import DataError
 from medicitas_analytics.config.lake import LakePaths
 from medicitas_analytics.domain.batches import BatchId, BatchStatus, ExtractionMode, Snapshot
 from medicitas_analytics.domain.manifest import SCHEMA_VERSION, BatchManifest, SourceManifest
@@ -36,7 +37,7 @@ EXTRACTION_MODES = (ExtractionMode.INITIAL, ExtractionMode.INCREMENTAL)
 _ID_RETRY_SECONDS = 0.25
 
 
-class ExtractionError(RuntimeError):
+class ExtractionError(DataError):
     """The extraction cannot start (wrong mode for the current checkpoint state)."""
 
 

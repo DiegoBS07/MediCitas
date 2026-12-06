@@ -25,7 +25,7 @@ from medicitas_analytics.infrastructure.control import ControlRepository, RunMet
 from medicitas_analytics.infrastructure.faults import FaultInjector, fault_injector_for
 from medicitas_analytics.infrastructure.spark import create_spark_session
 from medicitas_analytics.infrastructure.staging import PublishedClinicDirectory, RawBatchReader, StagingStore
-from medicitas_analytics.jobs.common import EXIT_OK, run_job
+from medicitas_analytics.jobs.common import EXIT_OK, guard_lease, run_job
 
 logger = logging.getLogger("medicitas.jobs.stage_batch")
 
@@ -63,6 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def body() -> int:
         config = AnalyticsConfig.from_environment(space=args.env, fault_point=args.fault_point)
+        guard_lease(config)
         faults = fault_injector_for(config.fault_point, config.space)  # configuration errors before Spark starts
         spark = create_spark_session(APP_NAME, config.spark)
         try:

@@ -20,7 +20,7 @@ from medicitas_analytics.config import AnalyticsConfig
 from medicitas_analytics.domain.batches import ExtractionMode
 from medicitas_analytics.infrastructure.control import ControlRepository
 from medicitas_analytics.infrastructure.raw import RawBatchInspector
-from medicitas_analytics.jobs.common import EXIT_FAILED, EXIT_OK, run_job
+from medicitas_analytics.jobs.common import EXIT_DATA, EXIT_OK, guard_lease, run_job
 
 logger = logging.getLogger("medicitas.jobs.validate_raw")
 
@@ -46,6 +46,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def body() -> int:
         config = AnalyticsConfig.from_environment(space=args.env)
+        guard_lease(config)
         mode = ExtractionMode(args.mode) if args.mode else None
         outcomes = build_validate_raw_batch(config).run(batch_id=args.batch_id, mode=mode)
         if not outcomes:
@@ -56,7 +57,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "validated": [outcome.batch_id for outcome in outcomes if outcome.valid],
             "failed": failed,
         }})
-        return EXIT_FAILED if failed else EXIT_OK
+        return EXIT_DATA if failed else EXIT_OK
 
     return run_job("validate_raw", body)
 

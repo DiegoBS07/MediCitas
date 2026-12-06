@@ -16,6 +16,10 @@
 
 Running it again for the same publication from the same published state writes the same rows (the
 plan is deterministic and ``published_at_utc`` is the publication's own instant).
+
+With a ``RebuildScope`` (``mode=reprocess``, precision P1) the plan is ``FactPlanner.rebuild``: the
+partitions of the scope are rebuilt from every staged batch of the publication, with the same
+journal, validation and publication protocol.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from dataclasses import dataclass
 
 from pyspark.sql import DataFrame
 
+from medicitas_analytics.domain.errors import DataError
 from medicitas_analytics.application.facts.planner import FactPlan, FactPlanner
 from medicitas_analytics.application.facts.validation import FOREIGN_KEYS, validate_facts
 from medicitas_analytics.application.warehouse_ports import (
@@ -53,7 +58,20 @@ from medicitas_analytics.infrastructure.control import FactRunMetrics, Publicati
 logger = logging.getLogger(__name__)
 
 
-class FactBuildError(RuntimeError):
+@dataclass(frozen=True)
+class RebuildScope:
+    """Reprocess scope (precision P1): scheduled months, or the batches whose appointments' months
+    are rebuilt. Exactly one of them."""
+
+    months: tuple[str, ...] | None = None
+    batch_ids: tuple[str, ...] | None = None
+
+    def __post_init__(self) -> None:
+        if (self.months is None) == (self.batch_ids is None):
+            raise ValueError("a rebuild scope has either months or batches")
+
+
+class FactBuildError(DataError):
     """The planned changes do not reconcile with the staged appointments."""
 
 
@@ -86,8 +104,8 @@ class BuildFacts:
         self._metrics = metrics
         self._monotonic = monotonic
 
-    def run(self, run_id: str, dag_run_id: str | None = None,
-            publication_id: str | None = None) -> FactBuildResult | None:
+    def run(self, run_id: str, dag_run_id: str | None = None, publication_id: str | None = None,
+            rebuild: RebuildScope | None = None) -> FactBuildResult | None:
         started = self._monotonic()
         publication = self._publication(publication_id)
         if publication is None:
@@ -97,12 +115,15 @@ class BuildFacts:
         if publication.status is PublicationStatus.STAGED:
             self._journal.reopen(pid)
 
-        plan = FactPlanner(published_at=publication.created_at).plan(
-            staged=self._staged.read(Source.APPOINTMENTS, publication.batch_ids),
-            batch_ids=publication.batch_ids,
-            published=self._published.table(FACT_APPOINTMENT),
-            professionals=self._store.read_table(DIM_PROFESSIONAL, pid),
-        )
+        planner = FactPlanner(published_at=publication.created_at)
+        inputs = {
+            "staged": self._staged.read(Source.APPOINTMENTS, publication.batch_ids),
+            "batch_ids": publication.batch_ids,
+            "published": self._published.table(FACT_APPOINTMENT),
+            "professionals": self._store.read_table(DIM_PROFESSIONAL, pid),
+        }
+        plan = planner.plan(**inputs) if rebuild is None else planner.rebuild(
+            **inputs, months=rebuild.months, scope_batches=rebuild.batch_ids)
         try:
             if not plan.counts.reconciles:
                 raise FactBuildError(f"publication {pid}: {plan.counts.staged} staged appointments but "
