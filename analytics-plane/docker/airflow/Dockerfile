@@ -16,7 +16,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ENV JAVA_HOME=/usr/lib/jvm/java-17
 
-# Mount point of the shared lake volume (D07.3); permissions are set in Etapa 1 (step 1.5).
+# Mount point of the shared lake volume (D07.3); warehouse-ddl sets its common group and g+rwX.
 RUN install -d -o airflow -g root -m 2775 /opt/medicitas/lake
 
 # Spark client defaults (Hive catalog through the standalone metastore, UTC sessions).

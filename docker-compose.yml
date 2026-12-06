@@ -3,6 +3,8 @@
 # Data plane: PostgreSQL + one-shot database bootstrap + Flyway migrations/seeds.
 # Shared plane: RabbitMQ (+ one-shot topology bootstrap), Redis (cache only), Keycloak.
 # Domain services: the eight TypeScript services; only the API gateway is published.
+# Analytics plane (OLAP): metadata PostgreSQL, Hive Metastore, Spark Thrift Server and their
+# one-shot initializers, on the internal network analytics-internal (analytics-plane/README.md).
 # Host ports are bound to 127.0.0.1 only. Containers address each other by service name.
 #
 #   cp .env.example .env
@@ -70,6 +72,39 @@ x-keycloak-admin-env: &keycloak-admin-env
   KEYCLOAK_REALM: medicitas
   KEYCLOAK_PROVISIONER_CLIENT_ID: medicitas-provisioner
   KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${MEDICITAS_PROVISIONER_CLIENT_SECRET}
+
+# --- Reusable fragments for the analytics plane ------------------------------------
+# Superuser of analytics-postgres: used only by the one-shot bootstrap and control migrations.
+x-analytics-superuser: &analytics-superuser analytics_superuser
+
+x-analytics-postgres-conn: &analytics-postgres-conn
+  ANALYTICS_POSTGRES_HOST: analytics-postgres
+  ANALYTICS_POSTGRES_PORT: "5432"
+  ANALYTICS_POSTGRES_USER: *analytics-superuser
+  ANALYTICS_POSTGRES_PASSWORD: ${ANALYTICS_POSTGRES_PASSWORD}
+
+# Common group of every process that writes the shared lake volume (D07.3): Airflow (50000),
+# Spark (185) and Hive (1000) join it through group_add; warehouse-ddl applies it to the lake.
+x-lake-gid: &lake-gid "1500"
+
+x-hive-metastore-image: &hive-metastore-image
+  build:
+    context: ./analytics-plane
+    dockerfile: docker/hive-metastore/Dockerfile
+  image: medicitas/hive-metastore:local
+
+x-hive-metastore-env: &hive-metastore-env
+  HIVE_METASTORE_DB_HOST: analytics-postgres
+  HIVE_METASTORE_DB_PORT: "5432"
+  HIVE_METASTORE_DB_NAME: hive_metastore
+  HIVE_METASTORE_DB_USER: hive_metastore_owner
+  HIVE_METASTORE_DB_PASSWORD: ${HIVE_METASTORE_DB_PASSWORD}
+
+x-spark-image: &spark-image
+  build:
+    context: ./analytics-plane
+    dockerfile: docker/spark/Dockerfile
+  image: medicitas/spark:local
 
 services:
   postgres:
@@ -445,6 +480,165 @@ services:
       appointment-orchestrator:
         condition: service_healthy
 
+  # ===========================================================================
+  # Analytics plane (Etapa 2, OLAP). Images built from analytics-plane/ (D07.5).
+  # Only the network analytics-internal; no host ports (D09.4). Start-up chain (D07.7):
+  #   analytics-postgres -> analytics-db-bootstrap -> analytics-control-migrate -> hive-metastore-init
+  #   -> hive-metastore -> warehouse-ddl -> spark-thrift-server
+  # ===========================================================================
+  analytics-postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: *analytics-superuser
+      POSTGRES_PASSWORD: ${ANALYTICS_POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+    volumes:
+      - analytics-postgres-data:/var/lib/postgresql
+    networks:
+      - analytics-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    mem_limit: ${ANALYTICS_POSTGRES_MEM_LIMIT:-256m}
+    restart: unless-stopped
+
+  # Databases hive_metastore, airflow, superset and analytics_control, one owner role each.
+  analytics-db-bootstrap:
+    image: postgres:18
+    entrypoint: ["/bin/sh", "/bootstrap/bootstrap.sh"]
+    environment:
+      <<: *analytics-postgres-conn
+      HIVE_METASTORE_DB_PASSWORD: ${HIVE_METASTORE_DB_PASSWORD}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
+      ANALYTICS_CONTROL_DB_PASSWORD: ${ANALYTICS_CONTROL_DB_PASSWORD}
+    volumes:
+      - ./analytics-plane/bootstrap/analytics-db:/bootstrap:ro
+    networks:
+      - analytics-internal
+    depends_on:
+      analytics-postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # Control schemas control, control_test and control_perf of analytics_control (C5).
+  analytics-control-migrate:
+    image: flyway/flyway:13.11.1
+    entrypoint: ["/bin/bash", "/flyway/runner/migrate.sh"]
+    environment:
+      <<: *analytics-postgres-conn
+    volumes:
+      - ./analytics-plane/bootstrap/control/migrate.sh:/flyway/runner/migrate.sh:ro
+      - ./analytics-plane/bootstrap/control/callbacks:/flyway/callbacks:ro
+      - ./analytics-plane/bootstrap/control/migrations:/flyway/migrations:ro
+    networks:
+      - analytics-internal
+    depends_on:
+      analytics-db-bootstrap:
+        condition: service_completed_successfully
+    restart: "no"
+
+  # Creates the metastore schema only when it does not exist yet (idempotent, D07.4).
+  hive-metastore-init:
+    <<: *hive-metastore-image
+    command: ["bash", "-c", "/opt/hive/bin/schematool -dbType postgres -info || /opt/hive/bin/schematool -dbType postgres -initSchema"]
+    environment:
+      <<: *hive-metastore-env
+    networks:
+      - analytics-internal
+    depends_on:
+      # Linear chain of D07.7: the control schema belongs to the bootstrap step that precedes the
+      # metastore (this edge also lets "up --wait" accept the finished migration one-shot).
+      analytics-control-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  hive-metastore:
+    <<: *hive-metastore-image
+    environment:
+      <<: *hive-metastore-env
+      # The last -Xmx wins over the 1 GB default of the image.
+      SERVICE_OPTS: "-Xmx${HIVE_METASTORE_HEAPSIZE:-256m}"
+    volumes:
+      - lakehouse:/opt/medicitas/lake
+    group_add:
+      - *lake-gid
+    networks:
+      - analytics-internal
+    healthcheck:
+      # The image has no nc/curl: bash opens a TCP connection to the Thrift port 9083.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9083"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+    mem_limit: ${HIVE_METASTORE_MEM_LIMIT:-512m}
+    restart: unless-stopped
+    depends_on:
+      hive-metastore-init:
+        condition: service_completed_successfully
+
+  # Lake roots and permissions (as root), then the idempotent catalog DDL per execution space
+  # (as the spark user): analytics-plane/bootstrap/warehouse/warehouse-ddl.sh.
+  warehouse-ddl:
+    <<: *spark-image
+    user: root
+    entrypoint: ["/bin/bash", "/opt/medicitas/bootstrap/warehouse-ddl.sh"]
+    environment:
+      ANALYTICS_LAKE_GID: *lake-gid
+    volumes:
+      - lakehouse:/opt/medicitas/lake
+      - ./analytics-plane/bootstrap/warehouse:/opt/medicitas/bootstrap:ro
+      - ./analytics-plane/sql/ddl:/opt/medicitas/ddl:ro
+    networks:
+      - analytics-internal
+    depends_on:
+      hive-metastore:
+        condition: service_healthy
+    restart: "no"
+
+  # Spark SQL endpoint for Superset and the pipeline (HiveServer2 protocol on port 10000).
+  # singleSession + metadata cache TTL: configuration validated in Etapa 0 (step 0.4), so every
+  # connection sees a gate swap or a REFRESH TABLE at once; all SQL must be schema-qualified.
+  spark-thrift-server:
+    <<: *spark-image
+    environment:
+      SPARK_NO_DAEMONIZE: "true"
+    command:
+      - bash
+      - -c
+      - >-
+        exec /opt/spark/sbin/start-thriftserver.sh
+        --master local[2]
+        --driver-memory ${SPARK_THRIFT_DRIVER_MEMORY:-640m}
+        --conf spark.hadoop.hive.server2.authentication=NONE
+        --conf spark.hadoop.hive.server2.thrift.port=10000
+        --conf spark.sql.hive.thriftServer.singleSession=true
+        --conf spark.sql.metadataCacheTTLSeconds=10
+    volumes:
+      - lakehouse:/opt/medicitas/lake
+    group_add:
+      - *lake-gid
+    networks:
+      - analytics-internal
+    healthcheck:
+      # The image has no nc/curl: bash opens a TCP connection to the Thrift port 10000.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/10000"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 30s
+    mem_limit: ${SPARK_THRIFT_MEM_LIMIT:-1g}
+    restart: unless-stopped
+    depends_on:
+      hive-metastore:
+        condition: service_healthy
+      warehouse-ddl:
+        condition: service_completed_successfully
+
 volumes:
   postgres-data:
     name: medicitas-postgres-data
@@ -452,7 +646,17 @@ volumes:
     name: medicitas-rabbitmq-data
   keycloak-data:
     name: medicitas-keycloak-data
+  # Analytics plane
+  analytics-postgres-data:
+    name: medicitas-analytics-postgres-data
+  # Shared lake: raw batches, staging, quarantine, warehouse Parquet and the gate (C2), mounted at
+  # the same absolute path in every analytics process so metastore LOCATIONs resolve everywhere.
+  lakehouse:
+    name: medicitas-lakehouse
 
 networks:
   medicitas:
     name: medicitas-network
+  # Analytics services only; the OLTP services never join it (D09.4).
+  analytics-internal:
+    name: medicitas-analytics-internal

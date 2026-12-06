@@ -47,6 +47,13 @@
     <value>/opt/medicitas/lake/main/warehouse</value>
   </property>
 
+  <!-- Directories the metastore creates in the shared lake stay group-writable for the other
+       services of the common lake group (decision D07.3). -->
+  <property>
+    <name>fs.permissions.umask-mode</name>
+    <value>002</value>
+  </property>
+
   <!-- Spark's Hive 2.3 client does not use the notification API; skip its authorization check. -->
   <property>
     <name>metastore.metastore.event.db.notification.api.auth</name>

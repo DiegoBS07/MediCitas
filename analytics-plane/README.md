@@ -10,8 +10,9 @@ El plano es Python/Spark y está **fuera** del monorepo Node: no figura en los `
 analytics-plane/
   docker/{airflow,spark,hive-metastore,superset}/Dockerfile   # imágenes propias sobre imágenes oficiales (D07.5)
   docker/conf/{hive-site.xml.template,spark-defaults.conf,superset_config.py}
-  bootstrap/analytics-db/bootstrap.sh                          # bases y roles de analytics-postgres (Etapa 1)
-  bootstrap/control/migrations/                                # Flyway de analytics_control (Etapa 1, C5)
+  bootstrap/analytics-db/{bootstrap.sh,roles.sql,databases.sql} # bases y roles de analytics-postgres (Etapa 1)
+  bootstrap/control/{migrate.sh,callbacks/,migrations/}        # Flyway de analytics_control (Etapa 1, C5)
+  bootstrap/warehouse/warehouse-ddl.sh                         # permisos del lago + DDL del catálogo (Etapa 1)
   etl/pyproject.toml                                           # paquete medicitas_analytics, dependencias fijadas
   etl/src/medicitas_analytics/{config,domain,application,infrastructure,jobs,generators}/
   dags/                                                        # DAG medicitas_olap_pipeline (Etapa 8)
@@ -144,3 +145,81 @@ Pila completa levantada a la vez: OLTP de la Etapa 1 (`docker-compose.yml` con `
 - **Etapas 5–9:** todo el SQL debe usar nombres calificados (`medicitas_dw.`, `medicitas_stage.`, `medicitas_meta.`), y los datasets de Superset deben declarar su esquema, porque la sesión única comparte el `USE`.
 - **Etapa 3 (criterio "proyecto de prueba aislado"):** `docker-compose.yml` fija los nombres de sus volúmenes y su red (`medicitas-postgres-data`, `medicitas-network`, …). Un `docker compose -p <otro>` **reutiliza esos mismos volúmenes**: no los aísla, y un `down -v` sobre él borraría los de la pila real.
 - **Etapas 8 y 9:** invalidación por `PUT` del dataset (ver decisión 2); `STORE_CACHE_KEYS_IN_METADATA_DB=True` queda activado en `superset_config.py` para que `cachekey/invalidate` funcione si Superset corrige el defecto.
+
+## Etapa 1 — Infraestructura de metadatos, catálogo y Spark
+
+Sección "Analytics plane" de `docker-compose.yml` (D07.1). Todo arranca con el mismo `docker compose up --build -d --wait` del OLTP; los servicios analíticos solo están en la red `analytics-internal` (`medicitas-analytics-internal`) y ninguno publica puertos en el host (D09.4).
+
+| Servicio | Tipo | Imagen | Función | Límite (perfil 8 GB) |
+|---|---|---|---|---|
+| `analytics-postgres` | largo | `postgres:18` | Metadatos de HMS, Airflow, Superset y `analytics_control` (volumen `medicitas-analytics-postgres-data`) | `ANALYTICS_POSTGRES_MEM_LIMIT` = 256 MB |
+| `analytics-db-bootstrap` | one-shot | `postgres:18` | `bootstrap/analytics-db/`: roles y bases idempotentes, `REVOKE ALL … FROM PUBLIC` | — |
+| `analytics-control-migrate` | one-shot | `flyway/flyway:13.11.1` | `bootstrap/control/`: `V1__control_schema.sql` (C5) en `control`, `control_test` y `control_perf` | — |
+| `hive-metastore-init` | one-shot | `medicitas/hive-metastore:local` | `schematool -info`, y solo si falla, `-initSchema` | — |
+| `hive-metastore` | largo | `medicitas/hive-metastore:local` | HMS standalone en `thrift://hive-metastore:9083`; heap `HIVE_METASTORE_HEAPSIZE` = 256 MB | `HIVE_METASTORE_MEM_LIMIT` = 512 MB |
+| `warehouse-ddl` | one-shot | `medicitas/spark:local` | `bootstrap/warehouse/warehouse-ddl.sh`: raíces y permisos del lago, y `sql/ddl/NN_*.sql` por espacio | — |
+| `spark-thrift-server` | largo | `medicitas/spark:local` | Spark SQL por HiveServer2 (puerto 10000), `local[2]`, driver `SPARK_THRIFT_DRIVER_MEMORY` = 640 MB | `SPARK_THRIFT_MEM_LIMIT` = 1 GB |
+
+Cadena de arranque (D07.7): `analytics-postgres` → `analytics-db-bootstrap` → `analytics-control-migrate` → `hive-metastore-init` → `hive-metastore` → `warehouse-ddl` → `spark-thrift-server`. Las variables de C10 están en `.env.example` con el perfil de 8 GB activo y el de 16 GB comentado.
+
+### Cuentas de `analytics-postgres`
+
+| Rol | LOGIN | Uso |
+|---|---|---|
+| `analytics_superuser` | sí | Solo `analytics-db-bootstrap` y `analytics-control-migrate` (`ANALYTICS_POSTGRES_PASSWORD`) |
+| `hive_metastore_owner` | sí | Dueño de `hive_metastore` (`HIVE_METASTORE_DB_PASSWORD`) |
+| `airflow_owner` | sí | Dueño de `airflow` (`AIRFLOW_DB_PASSWORD`, Etapa 2) |
+| `superset_owner` | sí | Dueño de `superset` (`SUPERSET_DB_PASSWORD`, Etapa 2; es el valor por defecto de `superset_config.py`) |
+| `analytics_control_owner` | no | Dueño de `analytics_control`, de sus esquemas y de sus tablas. Flyway conecta como superusuario y el callback `callbacks/afterConnect.sql` hace `SET ROLE` a este rol en cada conexión |
+| `analytics_control_app` | sí | Cuenta de ejecución del pipeline (`ANALYTICS_CONTROL_DB_PASSWORD`): `CONNECT`, `USAGE` y `SELECT/INSERT/UPDATE/DELETE`; sin `TRUNCATE` ni `CREATE` (matriz de 6.9) |
+
+### Lago compartido (`medicitas-lakehouse`)
+
+- Montado en `/opt/medicitas/lake` en `hive-metastore`, `warehouse-ddl` y `spark-thrift-server`; en la Etapa 2 se suman `airflow-*` y `analytics-tests`.
+- Grupo común **GID 1500** (`x-lake-gid` en el compose): los servicios que escriben lo reciben con `group_add` (Spark 185, Hive 1000 y, desde la Etapa 2, Airflow 50000).
+- `warehouse-ddl` arranca como root y crea `raw/_incoming`, `staging`, `quarantine`, `warehouse` y `meta/gate` en `main`, `test` y `perf` (C1/C2). Les asigna el grupo 1500 con `g+rwX` y directorios setgid. Luego baja a `spark` con `setpriv` para ejecutar el DDL. Así no hace falta un servicio extra (paso 1.5).
+- Para que lo creado después siga siendo escribible por el grupo, `spark-defaults.conf` y `hive-site.xml` fijan `fs.permissions.umask-mode=002`.
+
+### Catálogo
+
+- `sql/ddl/00_databases.sql` crea las 9 bases de C6 con `LOCATION` en el lago del espacio.
+- `sql/ddl/01_gate.sql` crea la compuerta de D05.3:
+  - `publication_gate_open` y `publication_gate_locked` son tablas Parquet externas con `LOCATION` fija en `meta/gate/open` y `meta/gate/locked`. Cada una recibe su fila con `INSERT OVERWRITE`.
+  - `publication_gate` se crea con `CREATE TABLE IF NOT EXISTS` apuntando a `meta/gate/open`.
+- `warehouse-ddl` concatena los archivos en orden y lanza una sola aplicación `spark-sql` por espacio con `--hivevar env_suffix=<''|_test|_perf> --hivevar lake_root=<raíz>`. El valor vacío de `env_suffix` funciona: las bases de `main` quedan sin sufijo.
+
+### Decisiones de los desarrolladores tomadas en la Etapa 1 (2026-12-05)
+
+1. **Propiedad de `analytics_control`:** la base es propiedad de un rol NOLOGIN, `analytics_control_owner`. Flyway migra como superusuario con `SET ROLE` a ese rol, y `analytics_control_app` solo tiene `USAGE` y DML. Cumple la matriz de 6.9 sin agregar una variable fuera de C10. A diferencia del OLTP, aquí Flyway conecta como superusuario.
+2. **`extraction_checkpoint.snapshot_xmin`** en lugar de `xmin`: PostgreSQL reserva `xmin` como columna de sistema y no admite una columna de usuario con ese nombre, ni siquiera entre comillas. Los desarrolladores autorizaron actualizar C5 en la trazabilidad.
+
+### Detalles de implementación (sin cambio de arquitectura)
+
+- `hive-metastore-init` depende de `analytics-control-migrate`, la cadena lineal de D07.7, donde el esquema de control forma parte del paso de bootstrap. Hay además una razón técnica: `up --wait` falla con código 1 cuando un one-shot terminado no es dependencia `service_completed_successfully` de ningún servicio, y eso se observó en la primera corrida.
+- Flyway 13 marca `-initSql` como obsoleto, así que el `SET ROLE` se hace con el callback SQL `afterConnect`.
+- La imagen `spark` crea `/home/spark`: la imagen base deja al usuario sin home (`/nonexistent`), y beeline, el acceso del evaluador, avisaba al no poder guardar su historial.
+- Las dos imágenes propias usan la etiqueta `:local`, como las imágenes OLTP; `build` va en un ancla compartida por los dos servicios de cada imagen.
+
+### Verificación (criterios de aceptación de la Etapa 1, 2026-12-05)
+
+| Criterio | Resultado |
+|---|---|
+| `cp .env.example .env` + `docker compose up --build -d --wait` levanta OLTP + Etapa 1; los one-shot terminan con 0 | ✅ Con volúmenes vacíos (`docker compose down -v` previo, autorizado por los desarrolladores): `exit=0` en 49 s, todos los servicios `healthy` y todos los one-shot `Exited (0)`. La primera corrida de desarrollo había devuelto 1 por la dependencia de `--wait` descrita arriba, ya corregida |
+| Reejecutar `up` no falla (idempotencia) | ✅ `exit=0` en tres reejecuciones. Flyway: "Schema … is up to date"; `schematool -info` no reinicializa; el DDL usa `IF NOT EXISTS` |
+| `beeline … -e "SHOW DATABASES; SELECT * FROM medicitas_meta.publication_gate"` | ✅ Las 9 bases (más `default`) y `OPEN`, sin avisos |
+| Tras `docker compose restart hive-metastore spark-thrift-server`, la misma consulta | ✅ Mismo resultado (base de CA1) |
+| `docker compose ps` sin puertos de host para `analytics-postgres`, `hive-metastore` y `spark-thrift-server` | ✅ Solo puertos internos de la imagen (`5432/tcp`, `9083/tcp`…), ninguno publicado |
+| Suite Vitest de la Etapa 1 con la pila completa arriba | ✅ `npm test` (unit: 15 archivos y 93 pruebas; integración: 11 archivos y 98 pruebas, incluidas las de resiliencia que detienen y arrancan contenedores) en `node:24` sobre una copia, con `--network host`. El host del agente no tiene Node. Los `docker compose stop`, `up --no-deps` y `ps` de `tests/acceptance/support/stack.ts` pasaron por un *shim* que actúa sobre los contenedores existentes sin recrearlos; las fechas de creación lo confirman. Los desarrolladores lo repiten con `npm test` en su host (protocolo §0.8) |
+
+Comprobaciones adicionales:
+- Propietarios y privilegios: `analytics_control_app` tiene `INSERT/UPDATE/DELETE/SELECT`, pero no `TRUNCATE` ni `CREATE`.
+- Las 8 tablas de cada esquema de control pertenecen a `analytics_control_owner`, y la columna es `snapshot_xmin xid8`.
+- Las tablas de la compuerta son `EXTERNAL` y `PARQUET`, con la `LOCATION` de C2.
+- Los archivos de la compuerta quedan con permisos `rw-rw-r--` y grupo 1500.
+- Los UID 50000 (Airflow), 1000 (Hive) y 185 (Spark) pueden escribir en directorios creados por otro de ellos.
+- Memoria en reposo: `analytics-postgres` 158 MiB, `hive-metastore` 260 MiB y `spark-thrift-server` 385 MiB.
+
+### Consecuencias para las etapas siguientes
+
+- **Etapa 2:** `airflow-*` y `analytics-tests` deben llevar `group_add: [*lake-gid]` y montar `medicitas-lakehouse`. Lo que escriba Python fuera de Spark (el extractor) debe crear archivos con `umask 002`. `airflow-init` debe depender de `analytics-control-migrate` y de `spark-thrift-server`.
+- **Etapa 7 (observación para los desarrolladores):** `warehouse-ddl` se reejecuta en cada `docker compose up`, y su `INSERT OVERWRITE` vuelve a escribir `meta/gate/open` y `meta/gate/locked` aunque la pila esté en uso. Durante ese segundo, una consulta podría ver la compuerta sin filas, y las vistas de C8 devolverían cero filas en lugar de un error. Es el comportamiento que fija el paso 1.7; cambiarlo, por ejemplo escribiendo solo si el directorio está vacío, requiere una decisión de los desarrolladores. La validación de la compuerta en cada corrida (D05.3) lo detecta.

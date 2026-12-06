@@ -19,7 +19,7 @@ RUN rm -f /opt/hive/conf/hive-site.xml
 COPY docker/conf/hive-site.xml.template /opt/hive/conf/hive-site.xml.template
 COPY --chmod=755 docker/hive-metastore/render-config.sh /usr/local/bin/render-config.sh
 
-# Mount point of the shared lake volume (D07.3); permissions are set in Etapa 1 (step 1.5).
+# Mount point of the shared lake volume (D07.3); warehouse-ddl sets its common group and g+rwX.
 RUN install -d -o hive -g hive -m 2775 /opt/medicitas/lake
 
 ENV SERVICE_NAME=metastore \
