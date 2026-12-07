@@ -7,7 +7,7 @@
 
 Reads the pytest JUnit reports (``junit_family = xunit1``: every test case carries its C13 markers
 ``e2``/``ca``/``scd2`` and its docstring as properties, recorded by ``tests/conftest.py``) and the
-JUnit report of the Etapa 1 Vitest suite (CA8 regression), and writes the matrix in Spanish:
+JUnit report of the Stage 1 Vitest suite (CA8 regression), and writes the matrix in English:
 requirement → tests → preparation, expected, obtained, evidence.
 
 Standard library only, so it runs on the host, where ``docs/`` is writable. Exits 1 (the matrix is
@@ -29,27 +29,27 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REQUIREMENTS: dict[str, str] = {
-    "E2-1": "Datos de origen: esquema de extracción con versión monotónica",
-    "E2-2": "Selección incremental sin huecos; checkpoint tras validar",
-    "E2-3": "Lotes crudos recuperables con estado; incompletos no listos",
-    "E2-4": "Carga inicial e incremental; solape resuelto sin duplicar",
-    "E2-5": "Transformaciones PySpark: esquema explícito, validación, cuarentena, deduplicación",
-    "E2-6": "DAG de Airflow: dependencias, reintentos, parámetros, reproceso, fallas visibles",
-    "E2-7": "Warehouse en estrella, snapshot acumulativo, claves sustitutas, catálogo persistente",
-    "E2-8": "Actualizaciones idempotentes y publicación con bloqueo y recuperación",
-    "E2-9": "Cuatro indicadores en Spark SQL y dashboard de Superset",
-    "E2-10": "Aislamiento por clínica, privacidad y cuentas restringidas",
-    "E2-11": "Ejecución local con un solo compose y estado persistente",
-    "E2-12": "Optimización medida y datos de rendimiento reproducibles",
-    "CA1": "Instalación limpia, reinicios y consultas desde sesión nueva",
-    "CA2": "Recorrido real por el API gateway hasta el hecho",
-    "CA3": "Repetición de un lote con duplicados: checksums iguales",
-    "CA4": "Recuperación ante fallas en extracción, transformación y publicación",
-    "CA5": "Cuarentena con motivo; versión atrasada no revierte",
-    "CA6": "Indicadores iguales al esperado independiente",
-    "CA7": "Aislamiento con cuentas restringidas de Superset",
-    "CA8": "Regresión de la Etapa 1 (Vitest) y reproducción del experimento",
-    "SCD2": "Historia de especialidad del profesional (dimensión tipo 2)",
+    "E2-1": "Source data: extraction schema with a monotonic version",
+    "E2-2": "Gap-free incremental selection; checkpoint after validation",
+    "E2-3": "Recoverable raw batches with status; incomplete ones never ready",
+    "E2-4": "Initial and incremental load; overlap resolved without duplicates",
+    "E2-5": "PySpark transformations: explicit schema, validation, quarantine, deduplication",
+    "E2-6": "Airflow DAG: dependencies, retries, parameters, reprocessing, visible failures",
+    "E2-7": "Star warehouse, accumulating snapshot, surrogate keys, persistent catalog",
+    "E2-8": "Idempotent updates and publication with locking and recovery",
+    "E2-9": "Four indicators in Spark SQL and a Superset dashboard",
+    "E2-10": "Per-clinic isolation, privacy and restricted accounts",
+    "E2-11": "Local execution with a single compose and persistent state",
+    "E2-12": "Measured optimization and reproducible performance data",
+    "CA1": "Clean installation, restarts and queries from a new session",
+    "CA2": "Real walkthrough through the API gateway up to the fact",
+    "CA3": "Repeating a batch with duplicates: identical checksums",
+    "CA4": "Recovery from failures in extraction, transformation and publication",
+    "CA5": "Quarantine with a reason; a stale version does not revert",
+    "CA6": "Indicators equal to the independent expected values",
+    "CA7": "Isolation with restricted Superset accounts",
+    "CA8": "Stage 1 regression (Vitest) and reproduction of the experiment",
+    "SCD2": "Professional specialty history (type 2 dimension)",
 }
 ACCEPTANCE_PATH = "tests/acceptance/"
 VITEST_REQUIREMENT = "CA8"
@@ -107,7 +107,7 @@ def read_pytest(path: Path) -> list[Case]:
 
 
 def read_vitest(path: Path) -> list[Case]:
-    """Every Vitest case is CA8 evidence (Etapa 1 regression: booking, auth, isolation...)."""
+    """Every Vitest case is CA8 evidence (Stage 1 regression: booking, auth, isolation...)."""
     cases = []
     for element in ET.parse(path).getroot().iter("testcase"):
         outcome, message = _outcome(element)
@@ -150,11 +150,11 @@ class Group:
         total, seconds = len(self.cases), sum(case.seconds for case in self.cases)
         bad = [case for case in self.cases if case.outcome in ("failed", "error")]
         if bad:
-            return f"❌ {len(bad)}/{total} fallidas: {bad[0].message}"
+            return f"❌ {len(bad)}/{total} failed: {bad[0].message}"
         skipped = sum(case.outcome == "skipped" for case in self.cases)
         if skipped == total:
-            return f"⏭️ omitida: {self.cases[0].message}"
-        cases = f"{self.passed}/{total} casos aprobados" if total > 1 else "aprobada"
+            return f"⏭️ skipped: {self.cases[0].message}"
+        cases = f"{self.passed}/{total} cases passed" if total > 1 else "passed"
         return f"✅ {cases} ({seconds:.1f} s)"
 
 
@@ -166,12 +166,12 @@ def group(cases: Iterable[Case]) -> list[Group]:
 
 
 def problems(cases: Sequence[Case]) -> list[str]:
-    found = [f"prueba de aceptación sin E2/CA/SCD2: {case.file}::{case.name}"
+    found = [f"acceptance test without E2/CA/SCD2: {case.file}::{case.name}"
              for case in cases if case.is_acceptance and not case.requirements]
-    found += [f"prueba fallida: {case.file}::{case.name} ({case.message})"
+    found += [f"failed test: {case.file}::{case.name} ({case.message})"
               for case in cases if case.outcome in ("failed", "error")]
     covered = {requirement for case in cases if case.outcome == "passed" for requirement in case.requirements}
-    found += [f"requisito sin prueba aprobada: {requirement}" for requirement in REQUIREMENTS if requirement not in covered]
+    found += [f"requirement without a passing test: {requirement}" for requirement in REQUIREMENTS if requirement not in covered]
     return found
 
 
@@ -189,17 +189,16 @@ def render(cases: Sequence[Case], vitest: Sequence[Case], sources: Sequence[Path
             by_requirement[requirement].append(case)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
-        "# Matriz de trazabilidad: requisito – prueba – evidencia",
+        "# Traceability matrix: requirement – test – evidence",
         "",
-        "> Generada por `analytics-plane/etl/src/medicitas_analytics/tools/traceability.py` el "
-        f"{stamp} a partir de los reportes JUnit de pytest (marcadores C13 `e2`, `ca`, `scd2` y docstrings) "
-        "y del reporte de la suite Vitest de la Etapa 1. **No editar a mano:** se regenera con el comando "
-        "de la sección 4. Las columnas Preparación y Esperado citan textualmente el docstring de cada prueba, "
-        "escrito en inglés como el resto del código.",
+        "> Generated by `analytics-plane/etl/src/medicitas_analytics/tools/traceability.py` on "
+        f"{stamp} from the pytest JUnit reports (C13 markers `e2`, `ca`, `scd2` and docstrings) "
+        "and the report of the Stage 1 Vitest suite. **Do not edit by hand:** regenerate it with the command "
+        "in section 4. The Preparation and Expected columns quote each test's docstring.",
         "",
-        "## 1. Resumen de cobertura",
+        "## 1. Coverage summary",
         "",
-        "| Requisito | Qué exige | Pruebas | Casos aprobados | Fallidos | Omitidos |",
+        "| Requirement | What it requires | Tests | Passed cases | Failed | Skipped |",
         "|---|---|---|---|---|---|",
     ]
     for requirement, label in REQUIREMENTS.items():
@@ -209,13 +208,13 @@ def render(cases: Sequence[Case], vitest: Sequence[Case], sources: Sequence[Path
         lines.append(f"| [{requirement}](#{requirement.lower()}) | {label} | {len(group(items))} | "
                      f"{counts['passed']} | {failed} | {counts['skipped']} |")
     total = {outcome: sum(case.outcome == outcome for case in everything) for outcome in ("passed", "skipped")}
-    lines += ["", f"Total: {len(everything)} casos ({len(cases)} pytest, {len(vitest)} Vitest); "
-                  f"{total['passed']} aprobados, {total['skipped']} omitidos, "
-                  f"{sum(case.outcome in ('failed', 'error') for case in everything)} fallidos.", ""]
-    lines += ["## 2. Problemas", ""]
-    lines += [f"- {item}" for item in found] if found else ["Ninguno: todas las pruebas declaran su requisito, "
-                                                            "todas aprobaron y cada requisito tiene evidencia."]
-    lines += ["", "## 3. Detalle por requisito", ""]
+    lines += ["", f"Total: {len(everything)} cases ({len(cases)} pytest, {len(vitest)} Vitest); "
+                  f"{total['passed']} passed, {total['skipped']} skipped, "
+                  f"{sum(case.outcome in ('failed', 'error') for case in everything)} failed.", ""]
+    lines += ["## 2. Problems", ""]
+    lines += [f"- {item}" for item in found] if found else ["None: every test declares its requirement, "
+                                                            "every test passed and every requirement has evidence."]
+    lines += ["", "## 3. Details per requirement", ""]
     for requirement, label in REQUIREMENTS.items():
         lines += [f"### {requirement}", "", f"**{label}.**", ""]
         items = by_requirement.get(requirement, [])
@@ -223,18 +222,18 @@ def render(cases: Sequence[Case], vitest: Sequence[Case], sources: Sequence[Path
             lines += _vitest_section(vitest, output)
             items = [case for case in items if case not in vitest]
             if items:
-                lines += ["Pruebas de pytest que también aportan a este criterio:", ""]
+                lines += ["pytest tests that also contribute to this criterion:", ""]
         if not items:
             if requirement != VITEST_REQUIREMENT or not vitest:
-                lines += ["Sin pruebas.", ""]
+                lines += ["No tests.", ""]
             continue
-        lines += ["| Prueba | Preparación | Esperado | Obtenido | Evidencia |", "|---|---|---|---|---|"]
+        lines += ["| Test | Preparation | Expected | Obtained | Evidence |", "|---|---|---|---|---|"]
         for entry in group(items):
             preparation, expectation = _split_doc(entry.cases[0].doc)
             lines.append(f"| `{entry.file}::{entry.name}` | {_cell(preparation)} | {_cell(expectation)} | "
                          f"{_cell(entry.obtained)} | {_link(entry.cases[0].suite_file, output)} |")
         lines.append("")
-    lines += ["## 4. Cómo se regenera", "", "```powershell",
+    lines += ["## 4. How to regenerate", "", "```powershell",
               "docker compose run --rm -v ./docs/analytics/evidence:/evidence analytics-tests "
               "pytest --junitxml=/evidence/junit/pytest-all.xml",
               "python analytics-plane/etl/src/medicitas_analytics/tools/traceability.py"
@@ -251,21 +250,21 @@ def _vitest_section(vitest: Sequence[Case], output: Path) -> list[str]:
     for case in vitest:
         suites[case.file].append(case)
     reports = ", ".join(sorted({_link(case.suite_file, output) for case in vitest}))
-    lines = ["Suite Vitest de la Etapa 1 (`npm test`: proyectos unit e integration, contra la pila completa); "
-             f"evidencia: {reports}.", "",
-             "| Archivo de pruebas | Casos | Aprobados | Fallidos | Omitidos |", "|---|---|---|---|---|"]
+    lines = ["Stage 1 Vitest suite (`npm test`: unit and integration projects, against the full stack); "
+             f"evidence: {reports}.", "",
+             "| Test file | Cases | Passed | Failed | Skipped |", "|---|---|---|---|---|"]
     for suite, items in sorted(suites.items()):
         lines.append(f"| `{suite}` | {len(items)} | {sum(c.outcome == 'passed' for c in items)} | "
                      f"{sum(c.outcome in ('failed', 'error') for c in items)} | "
                      f"{sum(c.outcome == 'skipped' for c in items)} |")
-    return [*lines, "", "La reproducción del experimento de optimización (segunda parte de CA8) se registra en "
-                       "el informe de rendimiento (`docs/analytics/performance-report.md`).", ""]
+    return [*lines, "", "The reproduction of the optimization experiment (second part of CA8) is recorded in "
+                       "the performance report (`docs/analytics/performance-report.md`).", ""]
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--junit", nargs="+", required=True, type=Path, help="pytest JUnit reports (xunit1)")
-    parser.add_argument("--vitest", nargs="*", type=Path, default=[], help="JUnit reports of the Etapa 1 Vitest suite")
+    parser.add_argument("--vitest", nargs="*", type=Path, default=[], help="JUnit reports of the Stage 1 Vitest suite")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
 

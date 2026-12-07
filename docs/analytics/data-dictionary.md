@@ -1,115 +1,115 @@
-# Diccionario de datos
+# Data dictionary
 
-Columnas de cada tabla de la capa analítica. Las definiciones viven en `analytics-plane/sql/ddl/` (catálogo) y `analytics-plane/bootstrap/control/migrations/` (control), y se reflejan en los esquemas de `medicitas_analytics/domain/`; `tests/unit/test_staging_schemas.py` y `tests/unit/test_warehouse_model.py` verifican que ambas definiciones coincidan columna por columna.
+Columns of every table of the analytics layer. The definitions live in `analytics-plane/sql/ddl/` (catalog) and `analytics-plane/bootstrap/control/migrations/` (control), and are mirrored in the schemas of `medicitas_analytics/domain/`; `tests/unit/test_staging_schemas.py` and `tests/unit/test_warehouse_model.py` check that both definitions match column by column.
 
-Convenciones:
-- Los nombres de base llevan el sufijo del espacio: `medicitas_dw` (`main`), `medicitas_dw_test`, `medicitas_dw_perf`; igual para `medicitas_stage` y `medicitas_meta`. El esquema de control es `control`, `control_test` o `control_perf`.
-- `*_utc`: instante en UTC. `*_local` y `*_date_key`/`scheduled_month`: valores en la zona horaria de la clínica.
-- `*_date_key`: `yyyymmdd`; `-1` = el hito no ocurrió; `-2` = fecha desconocida o fuera de `dim_date`.
-- Claves sustitutas: `xxhash64` con prefijo de tipo ([modelo dimensional](dimensional-model.md#33-claves-sustitutas)); `-2` = miembro desconocido.
-- Ninguna tabla contiene datos de pacientes ni notas clínicas.
+Conventions:
+- Database names carry the space suffix: `medicitas_dw` (`main`), `medicitas_dw_test`, `medicitas_dw_perf`; the same for `medicitas_stage` and `medicitas_meta`. The control schema is `control`, `control_test` or `control_perf`.
+- `*_utc`: instant in UTC. `*_local` and `*_date_key`/`scheduled_month`: values in the clinic's time zone.
+- `*_date_key`: `yyyymmdd`; `-1` = the milestone did not happen; `-2` = unknown date or outside `dim_date`.
+- Surrogate keys: `xxhash64` with a type prefix ([dimensional model](dimensional-model.md#33-surrogate-keys)); `-2` = unknown member.
+- No table contains patient data or clinical notes.
 
 ## 1. Staging (`medicitas_stage`)
 
-Tablas externas Parquet particionadas por `batch_id`; una partición por lote.
+External Parquet tables partitioned by `batch_id`; one partition per batch.
 
 ### `stg_appointments`
 
-| Columna | Tipo | Descripción |
+| Column | Type | Description |
 |---|---|---|
-| `appointment_id` | STRING | UUID de la cita (clave de negocio con `tenant_id`) |
-| `tenant_id` | STRING | UUID de la clínica |
-| `professional_id` | STRING | UUID del profesional |
-| `service_id` | STRING | UUID del servicio |
-| `starts_at_utc`, `ends_at_utc` | TIMESTAMP | Inicio y fin programados |
-| `status` | STRING | `booked`, `attended`, `no_show`, `cancelled` o `rescheduled` (las `held`/`released` no llegan a staging) |
-| `rescheduled_from_id` | STRING | Cita de la que proviene esta (reprogramación) |
-| `created_at_utc`, `updated_at_utc` | TIMESTAMP | Creación y última actualización en el OLTP |
-| `cancelled_at_utc`, `outcome_recorded_at_utc` | TIMESTAMP | Hitos de cancelación y de desenlace |
-| `version` | BIGINT | Versión de la cita en el OLTP |
-| `change_xid` | BIGINT | Transacción que escribió la versión |
-| `clinic_timezone` | STRING | Zona IANA de la clínica usada para las fechas locales |
-| `scheduled_start_local` | TIMESTAMP | Inicio programado en hora local |
-| `scheduled_date_key` | INT | Fecha local de atención programada |
-| `scheduled_month` | STRING | Mes local de atención (`YYYY-MM`), futura partición del hecho |
-| `created_date_key`, `cancelled_date_key`, `outcome_date_key` | INT | Fechas locales de los hitos (nulas si no ocurrieron) |
-| `batch_id` | STRING | Lote (partición) |
+| `appointment_id` | STRING | Appointment UUID (business key together with `tenant_id`) |
+| `tenant_id` | STRING | Clinic UUID |
+| `professional_id` | STRING | Professional UUID |
+| `service_id` | STRING | Service UUID |
+| `starts_at_utc`, `ends_at_utc` | TIMESTAMP | Scheduled start and end |
+| `status` | STRING | `booked`, `attended`, `no_show`, `cancelled` or `rescheduled` (`held`/`released` never reach staging) |
+| `rescheduled_from_id` | STRING | Appointment this one comes from (reschedule) |
+| `created_at_utc`, `updated_at_utc` | TIMESTAMP | Creation and last update in the OLTP |
+| `cancelled_at_utc`, `outcome_recorded_at_utc` | TIMESTAMP | Cancellation and outcome milestones |
+| `version` | BIGINT | Version of the appointment in the OLTP |
+| `change_xid` | BIGINT | Transaction that wrote the version |
+| `clinic_timezone` | STRING | IANA time zone of the clinic used for the local dates |
+| `scheduled_start_local` | TIMESTAMP | Scheduled start in local time |
+| `scheduled_date_key` | INT | Local date of the scheduled care |
+| `scheduled_month` | STRING | Local month of care (`YYYY-MM`), the future partition of the fact |
+| `created_date_key`, `cancelled_date_key`, `outcome_date_key` | INT | Local dates of the milestones (null if they did not happen) |
+| `batch_id` | STRING | Batch (partition) |
 
 ### `stg_clinics`, `stg_professionals`, `stg_services`, `stg_specialties`
 
-| Tabla | Columnas |
+| Table | Columns |
 |---|---|
 | `stg_clinics` | `tenant_id`, `slug`, `name`, `timezone`, `version` (BIGINT), `replicated_at_utc`, `batch_id` |
 | `stg_professionals` | `professional_id`, `tenant_id`, `display_name`, `specialty_id`, `status`, `version`, `replicated_at_utc`, `batch_id` |
 | `stg_services` | `service_id`, `tenant_id`, `specialty_id`, `name`, `duration_minutes` (INT), `status`, `version`, `replicated_at_utc`, `batch_id` |
 | `stg_specialties` | `specialty_id`, `tenant_id`, `name`, `batch_id` |
 
-Cada una tiene la versión máxima por clave de negocio del lote. `replicated_at_utc` es el instante en que el scheduler recibió la versión (vigencia del SCD2).
+Each one holds the highest version per business key of the batch. `replicated_at_utc` is the instant the scheduler received the version (validity of the SCD2).
 
 ### `quarantine_records`
 
-| Columna | Tipo | Descripción |
+| Column | Type | Description |
 |---|---|---|
-| `source` | STRING | Fuente del registro (`appointments`, `clinics`, …) |
-| `record_key` | STRING | Clave de negocio, si se pudo leer |
-| `rule_ids` | ARRAY<STRING> | Reglas incumplidas (R01–R11), en orden |
-| `reason_codes` | ARRAY<STRING> | Código de cada regla (`MISSING_REQUIRED_FIELD`, …) |
-| `reason_detail` | STRING | Explicación de cada motivo |
-| `raw_record` | STRING | Línea corrupta tal cual (R01) o el registro con solo los campos del esquema de extracción |
-| `quarantined_at_utc` | TIMESTAMP | Instante del rechazo |
-| `batch_id` | STRING | Lote (partición) |
+| `source` | STRING | Source of the record (`appointments`, `clinics`, …) |
+| `record_key` | STRING | Business key, if it could be read |
+| `rule_ids` | ARRAY<STRING> | Broken rules (R01–R11), in order |
+| `reason_codes` | ARRAY<STRING> | Code of each rule (`MISSING_REQUIRED_FIELD`, …) |
+| `reason_detail` | STRING | Explanation of each reason |
+| `raw_record` | STRING | The corrupt line as is (R01) or the record with only the fields of the extraction schema |
+| `quarantined_at_utc` | TIMESTAMP | Instant of the rejection |
+| `batch_id` | STRING | Batch (partition) |
 
 ## 2. Warehouse (`medicitas_dw`)
 
 ### `dim_date`
 
-| Columna | Tipo | Descripción |
+| Column | Type | Description |
 |---|---|---|
-| `date_key` | INT | `yyyymmdd`; `-1` "No aplica", `-2` "Desconocida" |
-| `date` | DATE | Fecha |
-| `year`, `quarter`, `month`, `day` | INT | Partes de la fecha |
-| `month_name_es` | STRING | Mes en español |
+| `date_key` | INT | `yyyymmdd`; `-1` "No aplica" (not applicable), `-2` "Desconocida" (unknown) |
+| `date` | DATE | Date |
+| `year`, `quarter`, `month`, `day` | INT | Parts of the date |
+| `month_name_es` | STRING | Month name in Spanish |
 | `year_month` | STRING | `YYYY-MM` |
-| `day_of_week` | INT | Día ISO (1 = lunes) |
-| `day_name_es` | STRING | Día en español |
-| `is_weekend` | BOOLEAN | Sábado o domingo |
+| `day_of_week` | INT | ISO day (1 = Monday) |
+| `day_name_es` | STRING | Day name in Spanish |
+| `is_weekend` | BOOLEAN | Saturday or Sunday |
 
 ### `dim_clinic` (SCD1)
 
-| Columna | Tipo | Descripción |
+| Column | Type | Description |
 |---|---|---|
 | `clinic_key` | BIGINT | `xxhash64('clinic', tenant_id)` |
-| `tenant_id` | STRING | UUID de la clínica |
-| `slug`, `clinic_name` | STRING | Identificador corto y nombre |
-| `timezone` | STRING | Zona IANA |
-| `is_inferred` | BOOLEAN | Miembro inferido (`"Pendiente"`) aún no completado |
+| `tenant_id` | STRING | Clinic UUID |
+| `slug`, `clinic_name` | STRING | Short identifier and name |
+| `timezone` | STRING | IANA time zone |
+| `is_inferred` | BOOLEAN | Inferred member (`"Pendiente"`) not yet completed |
 
 ### `dim_service` (SCD1)
 
-| Columna | Tipo | Descripción |
+| Column | Type | Description |
 |---|---|---|
 | `service_key` | BIGINT | `xxhash64('service', tenant_id, service_id)` |
-| `tenant_id`, `service_id` | STRING | Clave de negocio |
-| `service_name` | STRING | Nombre |
-| `duration_minutes` | INT | Duración configurada |
-| `specialty_id`, `specialty_name` | STRING | Especialidad del servicio (nombre actual) |
-| `status` | STRING | Estado en el catálogo |
-| `is_inferred` | BOOLEAN | Miembro inferido |
+| `tenant_id`, `service_id` | STRING | Business key |
+| `service_name` | STRING | Name |
+| `duration_minutes` | INT | Configured duration |
+| `specialty_id`, `specialty_name` | STRING | Specialty of the service (current name) |
+| `status` | STRING | Status in the catalog |
+| `is_inferred` | BOOLEAN | Inferred member |
 
 ### `dim_professional` (SCD2)
 
-| Columna | Tipo | Descripción |
+| Column | Type | Description |
 |---|---|---|
-| `professional_key` | BIGINT | `xxhash64('professional', tenant_id, professional_id, valid_from_utc)`: una clave por versión |
-| `tenant_id`, `professional_id` | STRING | Clave de negocio |
-| `display_name` | STRING | Nombre visible (tipo 1: igual en todas las versiones) |
-| `specialty_id`, `specialty_name` | STRING | Especialidad de esta versión (atributo histórico) |
-| `status` | STRING | Estado (tipo 1) |
-| `valid_from_utc`, `valid_to_utc` | TIMESTAMP | Vigencia `[desde, hasta)`; la primera empieza en `0001-01-01` y la vigente termina en `9999-12-31` |
-| `is_current` | BOOLEAN | Versión vigente |
-| `source_version` | BIGINT | Última versión de origen aplicada a esta fila |
-| `attr_hash` | BIGINT | Hash de la especialidad: un cambio de hash abre una versión |
-| `is_inferred` | BOOLEAN | Miembro inferido |
+| `professional_key` | BIGINT | `xxhash64('professional', tenant_id, professional_id, valid_from_utc)`: one key per version |
+| `tenant_id`, `professional_id` | STRING | Business key |
+| `display_name` | STRING | Display name (type 1: the same in every version) |
+| `specialty_id`, `specialty_name` | STRING | Specialty of this version (historical attribute) |
+| `status` | STRING | Status (type 1) |
+| `valid_from_utc`, `valid_to_utc` | TIMESTAMP | Validity `[from, to)`; the first one starts at `0001-01-01` and the current one ends at `9999-12-31` |
+| `is_current` | BOOLEAN | Current version |
+| `source_version` | BIGINT | Last source version applied to this row |
+| `attr_hash` | BIGINT | Hash of the specialty: a change of hash opens a version |
+| `is_inferred` | BOOLEAN | Inferred member |
 
 ### `dim_appointment_status`
 
@@ -121,57 +121,59 @@ Cada una tiene la versión máxima por clave de negocio del lote. `replicated_at
 | `cancelled` | Cancelada | 4 | false | true |
 | `rescheduled` | Reprogramada | 5 | false | false |
 
-### `fact_appointment` (snapshot acumulativo, partición `scheduled_month`)
+The labels are in Spanish because they are shown as is on the dashboard.
 
-| Columna | Tipo | Descripción |
+### `fact_appointment` (accumulating snapshot, partition `scheduled_month`)
+
+| Column | Type | Description |
 |---|---|---|
 | `appointment_key` | BIGINT | `xxhash64('appointment', tenant_id, appointment_id)` |
-| `tenant_id`, `appointment_id` | STRING | Clave de negocio (única) |
-| `clinic_key`, `service_key`, `professional_key` | BIGINT | Claves foráneas; `professional_key` es la versión vigente al crearse la cita |
-| `created_date_key`, `scheduled_date_key`, `cancelled_date_key`, `outcome_date_key` | INT | Roles de `dim_date` (fechas locales) |
-| `status_code` | STRING | Estado actual de la cita |
-| `created_at_utc` | TIMESTAMP | Creación (instante de negocio) |
-| `scheduled_start_utc`, `scheduled_end_utc` | TIMESTAMP | Atención programada |
-| `scheduled_start_local` | TIMESTAMP | Inicio programado en hora local |
-| `cancelled_at_utc`, `outcome_recorded_at_utc` | TIMESTAMP | Hitos |
-| `rescheduled_from_appointment_id`, `rescheduled_to_appointment_id` | STRING | Vínculo de reprogramación en ambos sentidos |
-| `lead_time_hours` | DOUBLE | `(scheduled_start_utc − created_at_utc)` en horas |
-| `duration_minutes` | INT | Duración programada |
-| `is_booked`, `is_attended`, `is_no_show`, `is_cancelled`, `is_rescheduled` | INT | 1 si el estado actual es ese; los indicadores suman estas banderas |
-| `applied_version` | BIGINT | Versión de origen aplicada (nunca decrece) |
-| `source_batch_id` | STRING | Lote que aportó esa versión |
-| `published_at_utc` | TIMESTAMP | Instante de la publicación que escribió la fila |
-| `scheduled_month` | STRING | Partición: mes local de atención (`YYYY-MM`) |
+| `tenant_id`, `appointment_id` | STRING | Business key (unique) |
+| `clinic_key`, `service_key`, `professional_key` | BIGINT | Foreign keys; `professional_key` is the version in effect when the appointment was created |
+| `created_date_key`, `scheduled_date_key`, `cancelled_date_key`, `outcome_date_key` | INT | Roles of `dim_date` (local dates) |
+| `status_code` | STRING | Current status of the appointment |
+| `created_at_utc` | TIMESTAMP | Creation (business instant) |
+| `scheduled_start_utc`, `scheduled_end_utc` | TIMESTAMP | Scheduled care |
+| `scheduled_start_local` | TIMESTAMP | Scheduled start in local time |
+| `cancelled_at_utc`, `outcome_recorded_at_utc` | TIMESTAMP | Milestones |
+| `rescheduled_from_appointment_id`, `rescheduled_to_appointment_id` | STRING | Reschedule link in both directions |
+| `lead_time_hours` | DOUBLE | `(scheduled_start_utc − created_at_utc)` in hours |
+| `duration_minutes` | INT | Scheduled duration |
+| `is_booked`, `is_attended`, `is_no_show`, `is_cancelled`, `is_rescheduled` | INT | 1 if that is the current status; the indicators add up these flags |
+| `applied_version` | BIGINT | Applied source version (never decreases) |
+| `source_batch_id` | STRING | Batch that contributed that version |
+| `published_at_utc` | TIMESTAMP | Instant of the publication that wrote the row |
+| `scheduled_month` | STRING | Partition: local month of care (`YYYY-MM`) |
 
-### Vistas expuestas
+### Exposed views
 
-Todas fallan con *"Capa analítica en publicación o recuperación; intente más tarde"* mientras la compuerta no está `OPEN` ([protocolo de publicación](publication-protocol.md#3-compuerta)). Son lo único que lee Superset.
+All of them fail with *"Capa analítica en publicación o recuperación; intente más tarde"* ("analytics layer being published or recovered; try again later") while the gate is not `OPEN` ([publication protocol](publication-protocol.md#3-gate)). They are the only thing Superset reads.
 
-| Vista | Contenido |
+| View | Content |
 |---|---|
-| `v_appointment_analytics` | Todas las columnas del hecho más etiquetas: `clinic_name`, `status_label_es`, `status_order`, `scheduled_date`, `scheduled_year`, `scheduled_month_name`, `scheduled_day_name`, `created_date`, `professional_id`, `professional_name`, `professional_specialty_id`, `professional_specialty` (histórica), `service_id`, `service_name`, `service_specialty_id`, `service_specialty`. Mantiene `tenant_id` para la RLS |
-| `v_load_status` | `meta.load_status` (RLS por `tenant_id`) |
-| `v_pipeline_operations` | `meta.pipeline_runs` (solo administradores) |
+| `v_appointment_analytics` | Every column of the fact plus labels: `clinic_name`, `status_label_es`, `status_order`, `scheduled_date`, `scheduled_year`, `scheduled_month_name`, `scheduled_day_name`, `created_date`, `professional_id`, `professional_name`, `professional_specialty_id`, `professional_specialty` (historical), `service_id`, `service_name`, `service_specialty_id`, `service_specialty`. Keeps `tenant_id` for the RLS |
+| `v_load_status` | `meta.load_status` (RLS by `tenant_id`) |
+| `v_pipeline_operations` | `meta.pipeline_runs` (administrators only) |
 
 ## 3. Meta (`medicitas_meta`)
 
-| Tabla | Columnas | Descripción |
+| Table | Columns | Description |
 |---|---|---|
-| `publication_gate` | `state` STRING | `OPEN` o `LOCKED`; la tabla apunta a `meta/gate/open` o `meta/gate/locked` |
-| `publication_gate_open`, `publication_gate_locked` | `state` STRING | Las dos ubicaciones fijas de la compuerta (una fila cada una) |
-| `load_status` | `tenant_id`, `clinic_name`, `publication_id`, `completed_at_utc` (TIMESTAMP), `batch_ids` (ARRAY<STRING>) | Última carga completada, una fila por clínica real |
-| `pipeline_runs` | `run_id`, `publication_id`, `tenant_id` (nulo = corrida completa), `rows_read`, `rows_valid`, `rows_rejected`, `rows_applied` (BIGINT), `status`, `finished_at_utc` | Historial de corridas publicadas; `rows_applied` = insertadas + actualizadas |
+| `publication_gate` | `state` STRING | `OPEN` or `LOCKED`; the table points to `meta/gate/open` or `meta/gate/locked` |
+| `publication_gate_open`, `publication_gate_locked` | `state` STRING | The two fixed locations of the gate (one row each) |
+| `load_status` | `tenant_id`, `clinic_name`, `publication_id`, `completed_at_utc` (TIMESTAMP), `batch_ids` (ARRAY<STRING>) | Last completed load, one row per real clinic |
+| `pipeline_runs` | `run_id`, `publication_id`, `tenant_id` (null = whole run), `rows_read`, `rows_valid`, `rows_rejected`, `rows_applied` (BIGINT), `status`, `finished_at_utc` | History of published runs; `rows_applied` = inserted + updated |
 
-## 4. Control (`analytics_control`, en `analytics-postgres`)
+## 4. Control (`analytics_control`, in `analytics-postgres`)
 
-Esquema por espacio (`control`, `control_test`, `control_perf`), migrado con Flyway.
+One schema per space (`control`, `control_test`, `control_perf`), migrated with Flyway.
 
-| Tabla | Columnas principales | Uso |
+| Table | Main columns | Use |
 |---|---|---|
-| `raw_batch` | `batch_id` PK, `mode` (`initial`, `incremental`, `fixture`, `perf`), `status` (`WRITING`, `COMPLETE`, `VALIDATED`, `ABANDONED`, `FAILED`), `snapshot`, `xmin_from`/`xmin_to` (xid8), `schema_version`, `record_counts` jsonb, `files` jsonb, `path`, `created_at`, `completed_at`, `validated_at`, `error` | Protocolo del lote crudo |
-| `extraction_checkpoint` | `source` PK (5 fuentes), `last_batch_id` FK, `snapshot`, `snapshot_xmin` xid8, `advanced_at` | Punto de control; avanza con `VALIDATED` |
-| `warehouse_apply` | `batch_id` PK/FK, `status` (`PENDING`, `STAGED`, `PUBLISHED`, `FAILED`), `publication_id`, `staged_at`, `published_at` | Estado propio de aplicación de cada lote |
-| `publication` | `publication_id` PK, `dag_run_id`, `mode`, `batch_ids` text[], `status` (`PLANNED`, `STAGED`, `VALIDATED`, `LOCKED`, `SWAPPING`, `COMPLETED`, `ROLLED_BACK`, `FAILED`), `created_at`, `finished_at`, `error` | Diario de publicación (write-ahead) |
-| `publication_partition` | PK (`publication_id`, `table_name`, `partition_spec`), `old_location` (nulo = partición nueva), `new_location`, `status` (`PENDING`, `SWAPPED`, `ROLLED_BACK`), `updated_at` | Una entrada por tabla o partición a intercambiar |
-| `pipeline_lease` | `lease_name` PK, `owner`, `acquired_at`, `expires_at` | Exclusión de corridas por espacio |
-| `run_metrics` | `run_id` PK, `dag_run_id`, `mode`, `batch_ids`, `publication_id`, `rows_read`, `rows_valid`, `rows_rejected`, `rows_deferred`, `rows_out_of_scope`, `rows_duplicate`, `rows_stale`, `rows_inserted`, `rows_updated`, `inferred_members`, `overlap_rows`, `partitions_affected`, `rejected_by_reason` jsonb, `task_durations` jsonb, `status`, `started_at`, `finished_at` | Métricas y estado de cada corrida. Conciliación: `rows_read = rows_valid + rows_rejected + rows_deferred + rows_out_of_scope + rows_duplicate` |
+| `raw_batch` | `batch_id` PK, `mode` (`initial`, `incremental`, `fixture`, `perf`), `status` (`WRITING`, `COMPLETE`, `VALIDATED`, `ABANDONED`, `FAILED`), `snapshot`, `xmin_from`/`xmin_to` (xid8), `schema_version`, `record_counts` jsonb, `files` jsonb, `path`, `created_at`, `completed_at`, `validated_at`, `error` | Raw batch protocol |
+| `extraction_checkpoint` | `source` PK (5 sources), `last_batch_id` FK, `snapshot`, `snapshot_xmin` xid8, `advanced_at` | Checkpoint; advances with `VALIDATED` |
+| `warehouse_apply` | `batch_id` PK/FK, `status` (`PENDING`, `STAGED`, `PUBLISHED`, `FAILED`), `publication_id`, `staged_at`, `published_at` | Each batch's own application state |
+| `publication` | `publication_id` PK, `dag_run_id`, `mode`, `batch_ids` text[], `status` (`PLANNED`, `STAGED`, `VALIDATED`, `LOCKED`, `SWAPPING`, `COMPLETED`, `ROLLED_BACK`, `FAILED`), `created_at`, `finished_at`, `error` | Publication journal (write-ahead) |
+| `publication_partition` | PK (`publication_id`, `table_name`, `partition_spec`), `old_location` (null = new partition), `new_location`, `status` (`PENDING`, `SWAPPED`, `ROLLED_BACK`), `updated_at` | One entry per table or partition to swap |
+| `pipeline_lease` | `lease_name` PK, `owner`, `acquired_at`, `expires_at` | Mutual exclusion of runs per space |
+| `run_metrics` | `run_id` PK, `dag_run_id`, `mode`, `batch_ids`, `publication_id`, `rows_read`, `rows_valid`, `rows_rejected`, `rows_deferred`, `rows_out_of_scope`, `rows_duplicate`, `rows_stale`, `rows_inserted`, `rows_updated`, `inferred_members`, `overlap_rows`, `partitions_affected`, `rejected_by_reason` jsonb, `task_durations` jsonb, `status`, `started_at`, `finished_at` | Metrics and status of each run. Reconciliation: `rows_read = rows_valid + rows_rejected + rows_deferred + rows_out_of_scope + rows_duplicate` |

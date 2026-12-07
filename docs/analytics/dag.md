@@ -1,25 +1,25 @@
-# DAG de Airflow: `medicitas_olap_pipeline`
+# Airflow DAG: `medicitas_olap_pipeline`
 
-Un único DAG parametrizado orquesta todo el pipeline: recuperación, extracción, validación, staging, dimensiones, hechos, validación de la publicación, publicación con compuerta, invalidación de la caché de Superset, limpieza y registro de la corrida. Cada fase es una tarea que corre un job real del proyecto en su propio proceso; el estado vive en la base de control y por XCom solo viajan identificadores.
+A single parameterized DAG orchestrates the whole pipeline: recovery, extraction, validation, staging, dimensions, facts, publication validation, gated publication, Superset cache invalidation, cleanup and recording of the run. Each phase is a task that runs a real job of the project in its own process; the state lives in the control database and only identifiers travel through XCom.
 
-Código: `analytics-plane/dags/medicitas_olap_pipeline.py` (el DAG) y `analytics-plane/etl/src/medicitas_analytics/jobs/orchestration.py` (parámetros, comandos y clasificación de fallas, probados sin Airflow). Airflow 3.3.2 con `LocalExecutor` y metadatos en PostgreSQL.
+Code: `analytics-plane/dags/medicitas_olap_pipeline.py` (the DAG) and `analytics-plane/etl/src/medicitas_analytics/jobs/orchestration.py` (parameters, commands and failure classification, tested without Airflow). Airflow 3.3.2 with `LocalExecutor` and metadata in PostgreSQL.
 
-## 1. Programación
+## 1. Scheduling
 
-| Propiedad | Valor | Por qué |
+| Property | Value | Why |
 |---|---|---|
-| `schedule` | `0 * * * *` (cada hora) | Frecuencia de lote; el dashboard no es tiempo real y lo dice |
-| `catchup` | `False` | Despausar no dispara las horas pasadas: cada incremental lee todo lo pendiente desde el punto de control |
-| `is_paused_upon_creation` | `True` | La pila arranca sin cargar nada; el operador decide cuándo hacer la carga inicial |
-| `max_active_runs` | 1 | Una corrida a la vez; además, un lease por espacio en la base de control |
-| Reintentos | 2, con backoff exponencial desde 30 s (máximo 10 min) | Solo para fallas transitorias (sección 4) |
-| `execution_timeout` | 1 h por tarea | Una tarea colgada no bloquea el DAG indefinidamente |
+| `schedule` | `0 * * * *` (every hour) | Batch frequency; the dashboard is not real time and says so |
+| `catchup` | `False` | Unpausing does not trigger past hours: each incremental run reads everything pending since the checkpoint |
+| `is_paused_upon_creation` | `True` | The stack starts without loading anything; the operator decides when to run the initial load |
+| `max_active_runs` | 1 | One run at a time; additionally, one lease per space in the control database |
+| Retries | 2, with exponential backoff from 30 s (maximum 10 min) | Only for transient failures (section 4) |
+| `execution_timeout` | 1 h per task | A hung task does not block the DAG indefinitely |
 
-## 2. Tareas
+## 2. Tasks
 
 ```
-recover_pending_publication → acquire_pipeline_lease (setup) → choose_input (rama por mode)
-  ├─ incremental | initial : extract_batch → validate_raw_batch        (batch_id por XCom)
+recover_pending_publication → acquire_pipeline_lease (setup) → choose_input (branch by mode)
+  ├─ incremental | initial : extract_batch → validate_raw_batch        (batch_id through XCom)
   ├─ fixture               : register_fixture_batches → validate_fixture_batches
   └─ reprocess             : select_reprocess_scope
 → spark_stage_batch → spark_build_dimensions → spark_build_facts → spark_validate_publication
@@ -28,78 +28,78 @@ recover_pending_publication → acquire_pipeline_lease (setup) → choose_input 
 → record_run_metrics (teardown) → release_pipeline_lease (teardown)
 ```
 
-| Tarea | Job | Qué hace |
+| Task | Job | What it does |
 |---|---|---|
-| `recover_pending_publication` | `recover` | Termina o deshace una publicación interrumpida y abre la compuerta si quedó cerrada ([protocolo](publication-protocol.md#43-recuperar-primera-tarea-de-cada-corrida)) |
-| `acquire_pipeline_lease` | — | Toma el lease del espacio (hasta 3 intentos si está ocupado) |
-| `choose_input` | — | Elige la rama según `mode` |
-| `extract_batch` | `extract` | Lote crudo con corte por snapshot ([extracción](extraction.md)); devuelve el `batch_id` |
-| `validate_raw_batch` | `validate_raw` | Mide el lote desde disco, lo marca `VALIDATED` y avanza el punto de control |
-| `register_fixture_batches`, `validate_fixture_batches` | `register_fixtures`, `validate_raw` | Registran lotes ya preparados (conjunto de control o de rendimiento) con el mismo protocolo; solo en `test`/`perf` |
-| `select_reprocess_scope` | — | Valida el alcance del reproceso (periodo o lotes); no extrae |
-| `spark_stage_batch` | `stage_batch` (Spark) | Staging, calidad, cuarentena y deduplicación ([transformación](dimensional-model.md#1-staging-tipado-normalización-y-deduplicación)); abre la fila de la corrida en `run_metrics` |
-| `spark_build_dimensions` | `build_dimensions` (Spark) | Abre la publicación y escribe las dimensiones (SCD1 y SCD2) |
-| `spark_build_facts` | `build_facts` (Spark) | Escribe los meses afectados del hecho |
-| `spark_validate_publication` | `validate_publication` (Spark) | Tablas meta y validación completa (sin reintentos: una falla es de datos) |
-| `lock_gate`, `spark_publish`, `refresh_thrift_metadata`, `unlock_gate` | `publish --step …` | Compuerta, swaps registrados en el diario, `REFRESH TABLE` y apertura |
-| `invalidate_superset_cache` | `invalidate_superset_cache` | Solo en `main`: actualiza los datasets expuestos para que los gráficos se recalculen |
-| `gc_publications` | `gc_publications` | Borra directorios de publicaciones que ya no se necesitan |
-| `record_run_metrics` | `record_run_metrics` | Estado final `SUCCESS`/`FAILED` de la corrida, con las tareas que fallaron |
-| `release_pipeline_lease` | — | Libera el lease |
+| `recover_pending_publication` | `recover` | Finishes or undoes an interrupted publication and opens the gate if it was left closed ([protocol](publication-protocol.md#43-recovery-first-task-of-every-run)) |
+| `acquire_pipeline_lease` | — | Takes the space's lease (up to 3 tries if it is taken) |
+| `choose_input` | — | Picks the branch according to `mode` |
+| `extract_batch` | `extract` | Raw batch with a snapshot-based cut ([extraction](extraction.md)); returns the `batch_id` |
+| `validate_raw_batch` | `validate_raw` | Measures the batch from disk, marks it `VALIDATED` and advances the checkpoint |
+| `register_fixture_batches`, `validate_fixture_batches` | `register_fixtures`, `validate_raw` | Register already prepared batches (control or performance data set) with the same protocol; only in `test`/`perf` |
+| `select_reprocess_scope` | — | Validates the reprocessing scope (period or batches); does not extract |
+| `spark_stage_batch` | `stage_batch` (Spark) | Staging, quality, quarantine and deduplication ([transformation](dimensional-model.md#1-staging-typing-normalization-and-deduplication)); opens the run's row in `run_metrics` |
+| `spark_build_dimensions` | `build_dimensions` (Spark) | Opens the publication and writes the dimensions (SCD1 and SCD2) |
+| `spark_build_facts` | `build_facts` (Spark) | Writes the affected months of the fact |
+| `spark_validate_publication` | `validate_publication` (Spark) | Meta tables and full validation (no retries: a failure is a data failure) |
+| `lock_gate`, `spark_publish`, `refresh_thrift_metadata`, `unlock_gate` | `publish --step …` | Gate, swaps recorded in the journal, `REFRESH TABLE` and opening |
+| `invalidate_superset_cache` | `invalidate_superset_cache` | Only in `main`: updates the exposed datasets so the charts are recomputed |
+| `gc_publications` | `gc_publications` | Deletes publication directories that are no longer needed |
+| `record_run_metrics` | `record_run_metrics` | Final status `SUCCESS`/`FAILED` of the run, with the tasks that failed |
+| `release_pipeline_lease` | — | Releases the lease |
 
-Las tareas que corren jobs usan `PipelineJobOperator` (un `BashOperator`): los jobs de Spark se lanzan con `spark-submit --master local[${SPARK_LOCAL_CORES}] --driver-memory ${SPARK_DRIVER_MEMORY}` dentro de `airflow-scheduler`, y el resto con `python -m`. Así cada job es un proceso independiente con sus logs JSON, reejecutable solo, y su código de salida decide qué hace Airflow. Los valores que se interpolan en Bash pasan por el filtro `shell` (`shlex.quote`).
+The tasks that run jobs use `PipelineJobOperator` (a `BashOperator`): Spark jobs are launched with `spark-submit --master local[${SPARK_LOCAL_CORES}] --driver-memory ${SPARK_DRIVER_MEMORY}` inside `airflow-scheduler`, and the rest with `python -m`. That way each job is an independent process with its own JSON logs, can be rerun on its own, and its exit code decides what Airflow does. Values interpolated into Bash go through the `shell` filter (`shlex.quote`).
 
-## 3. Parámetros
+## 3. Parameters
 
-Definidos como JSON Schema (`PIPELINE_PARAMS`), así la UI y la API los validan; las reglas cruzadas se validan al empezar la corrida y una combinación inválida la falla sin reintentos.
+Defined as JSON Schema (`PIPELINE_PARAMS`), so the UI and the API validate them; the cross-field rules are validated when the run starts, and an invalid combination fails it without retries.
 
-| Parámetro | Valores | Regla |
+| Parameter | Values | Rule |
 |---|---|---|
-| `mode` | `incremental` (por defecto), `initial`, `reprocess`, `fixture` | — |
-| `env` | `main` (por defecto), `test`, `perf` | Espacio de ejecución: bases, raíz del lago y esquema de control propios |
-| `period_from`, `period_to` | `YYYY-MM` | `reprocess` por periodo: ambos, en orden |
-| `batch_ids` | lista de ids | `reprocess` por lotes ya aplicados (alternativa al periodo) |
-| `fixture_path` | carpeta | `fixture`: obligatoria; solo en `test`/`perf` |
-| `fault_point` | `extract.after_n_rows[:N]`, `extract.before_rename`, `stage.after_write`, `publish.after_k_swaps[:K]`, `publish.before_unlock` | Solo en `test`/`perf`; llega a sus jobs **solo en el primer intento** |
+| `mode` | `incremental` (default), `initial`, `reprocess`, `fixture` | — |
+| `env` | `main` (default), `test`, `perf` | Execution space: its own databases, lake root and control schema |
+| `period_from`, `period_to` | `YYYY-MM` | `reprocess` by period: both, in order |
+| `batch_ids` | list of ids | `reprocess` by already applied batches (alternative to the period) |
+| `fixture_path` | folder | `fixture`: required; only in `test`/`perf` |
+| `fault_point` | `extract.after_n_rows[:N]`, `extract.before_rename`, `stage.after_write`, `publish.after_k_swaps[:K]`, `publish.before_unlock` | Only in `test`/`perf`; reaches its jobs **only on the first try** |
 
-### Modos
+### Modes
 
-- **`initial`**: carga histórica bajo un snapshot; se rechaza si ya hay punto de control.
-- **`incremental`**: lo que cambió desde el punto de control. Es el modo de las corridas horarias. Sin cambios, el lote sale vacío, no se abre publicación y los datos publicados no cambian.
-- **`reprocess`**: no extrae. Reconstruye meses completos desde todos los lotes de staging con la versión máxima global de cada cita (`spark_build_dimensions --batch-ids=all`, `spark_build_facts --rebuild-months=…` o `--rebuild-batches=…`), con el mismo diario, validación y compuerta. Corrige un periodo sin editar código.
-- **`fixture`**: registra lotes ya preparados, con el mismo protocolo que una extracción; lo usan el conjunto de control (`test`) y el de rendimiento (`perf`).
+- **`initial`**: historical load under a snapshot; refused if a checkpoint already exists.
+- **`incremental`**: what changed since the checkpoint. It is the mode of the hourly runs. Without changes, the batch is empty, no publication is opened and the published data does not change.
+- **`reprocess`**: does not extract. Rebuilds whole months from every staging batch with the global highest version of each appointment (`spark_build_dimensions --batch-ids=all`, `spark_build_facts --rebuild-months=…` or `--rebuild-batches=…`), with the same journal, validation and gate. Fixes a period without editing code.
+- **`fixture`**: registers already prepared batches with the same protocol as an extraction; used by the control data set (`test`) and the performance one (`perf`).
 
-## 4. Fallas y reintentos
+## 4. Failures and retries
 
-Cada job termina con un código que clasifica la falla:
+Each job ends with an exit code that classifies the failure:
 
-| Código | Significado | Qué hace Airflow |
+| Code | Meaning | What Airflow does |
 |---|---|---|
-| 0 | Éxito | Sigue |
-| 1 (u otro, p. ej. 137 por `SIGKILL`) | Falla transitoria: conexión, proceso terminado, falla inyectada | `AirflowException` → se reintenta (2 veces, backoff exponencial) |
-| 2 | Configuración inválida (parámetros, entorno, falla inyectada en `main`) | `AirflowFailException` → falla sin reintentos |
-| 3 | Error de datos o de estado: lote inválido, staging que no concilia, publicación que no valida o en estado incorrecto, lease ajeno, fixture mal formado | `AirflowFailException` → falla sin reintentos (reintentar no lo arregla) |
+| 0 | Success | Continues |
+| 1 (or other, e.g. 137 for `SIGKILL`) | Transient failure: connection, killed process, injected failure | `AirflowException` → retried (2 times, exponential backoff) |
+| 2 | Invalid configuration (parameters, environment, a failure injected in `main`) | `AirflowFailException` → fails without retries |
+| 3 | Data or state error: invalid batch, staging that does not reconcile, a publication that does not validate or is in the wrong state, someone else's lease, a malformed fixture | `AirflowFailException` → fails without retries (retrying does not fix it) |
 
-Los reintentos son seguros porque cada tarea es idempotente: reescribe sus mismas ubicaciones, reutiliza la publicación abierta y actualiza `run_metrics` por `run_id`. Un `fault_point` se inyecta solo en el primer intento (`ti.try_number == 1` en la plantilla del comando), así que una falla inyectada demuestra un reintento exitoso en vez de repetirse.
+Retries are safe because each task is idempotent: it rewrites its own locations, reuses the open publication and updates `run_metrics` by `run_id`. A `fault_point` is injected only on the first try (`ti.try_number == 1` in the command template), so an injected failure demonstrates a successful retry instead of repeating itself.
 
-Si una tarea falla definitivamente, las siguientes quedan `upstream_failed`, la corrida queda `failed` y los dos *teardowns* corren igual: `record_run_metrics` deja `FAILED` con la lista de tareas que fallaron y `release_pipeline_lease` libera el lease. La corrida siguiente empieza por `recover_pending_publication`.
+If a task fails for good, the following ones become `upstream_failed`, the run becomes `failed`, and both *teardowns* still run: `record_run_metrics` records `FAILED` with the list of failed tasks and `release_pipeline_lease` releases the lease. The next run starts with `recover_pending_publication`.
 
-## 5. Concurrencia
+## 5. Concurrency
 
-- `max_active_runs=1`: un segundo disparo espera en cola hasta que termina el primero.
-- **Lease** en `pipeline_lease` por espacio, tomado bajo `pg_try_advisory_xact_lock` con expiración. Todo job que escribe verifica y renueva el lease de su corrida (`MEDICITAS_LEASE_OWNER` = `run_id`); sin él sale con código 3. Solo su dueño lo libera; un lease vencido (una corrida que murió) lo toma la siguiente, cuya primera tarea recupera.
-- `recover_pending_publication` corre antes del lease, pero se niega si otra corrida viva lo tiene.
+- `max_active_runs=1`: a second trigger waits in the queue until the first finishes.
+- **Lease** in `pipeline_lease` per space, taken under `pg_try_advisory_xact_lock` with an expiry. Every job that writes checks and renews its run's lease (`MEDICITAS_LEASE_OWNER` = `run_id`); without it, it exits with code 3. Only its owner releases it; an expired lease (a run that died) is taken by the next run, whose first task recovers.
+- `recover_pending_publication` runs before the lease, but refuses if another live run holds it.
 
-## 6. Métricas y logs
+## 6. Metrics and logs
 
-- **`run_metrics`** (base de control): una fila por corrida con modo, lotes, publicación, conteos de conciliación (`rows_read = rows_valid + rows_rejected + rows_deferred + rows_out_of_scope + rows_duplicate`), insertadas, actualizadas, atrasadas, solape, miembros inferidos, particiones afectadas, rechazos por motivo, duración por tarea y estado final.
-- **`meta.pipeline_runs`**: el historial de corridas publicadas, visible en el dashboard "Operación del pipeline" (solo administradores).
-- **Logs JSON**: cada job escribe una línea JSON por evento con solo los campos que pasa explícitamente (identificadores, conteos, rutas, estados; nunca registros ni secretos). Airflow los muestra por tarea e intento en la UI y en la API REST. Un ejemplo real con falla, reintento y recuperación está en `docs/analytics/evidence/logs/`.
-- **Historial**: la UI (`http://127.0.0.1:8081`) y la API (`GET /api/v2/dags/medicitas_olap_pipeline/dagRuns`) muestran cada corrida con su `conf`, estado, duración e intentos por tarea.
+- **`run_metrics`** (control database): one row per run with the mode, batches, publication, reconciliation counts (`rows_read = rows_valid + rows_rejected + rows_deferred + rows_out_of_scope + rows_duplicate`), inserted, updated, stale, overlap, inferred members, affected partitions, rejections by reason, duration per task and final status.
+- **`meta.pipeline_runs`**: the history of published runs, shown in the "Operación del pipeline" dashboard (administrators only).
+- **JSON logs**: each job writes one JSON line per event with only the fields it passes explicitly (identifiers, counts, paths, statuses; never records or secrets). Airflow shows them per task and try in the UI and the REST API. A real example with a failure, a retry and recovery is in `docs/analytics/evidence/logs/`.
+- **History**: the UI (`http://127.0.0.1:8081`) and the API (`GET /api/v2/dags/medicitas_olap_pipeline/dagRuns`) show each run with its `conf`, status, duration and tries per task.
 
-## 7. Cómo dispararlo
+## 7. How to trigger it
 
-Desde la línea de comandos del scheduler:
+From the scheduler's command line:
 
 ```bash
 docker compose exec airflow-scheduler airflow dags unpause medicitas_olap_pipeline
@@ -107,13 +107,13 @@ docker compose exec airflow-scheduler airflow dags trigger medicitas_olap_pipeli
 docker compose exec airflow-scheduler airflow dags trigger medicitas_olap_pipeline --conf '{"mode":"reprocess","period_from":"2026-11","period_to":"2026-12"}'
 ```
 
-En Windows PowerShell 5.1, las comillas dobles dentro del JSON se escriben `\"` (por ejemplo `--conf '{\"mode\":\"initial\"}'`); en Bash, Git Bash y PowerShell 7.3 o posterior se escriben tal cual.
+In Windows PowerShell 5.1, the double quotes inside the JSON are written `\"` (for example `--conf '{\"mode\":\"initial\"}'`); in Bash, Git Bash and PowerShell 7.3 or later they are written as is.
 
-Por la API REST: `POST /api/v2/dags/medicitas_olap_pipeline/dagRuns` con `{"dag_run_id": "…", "logical_date": null, "conf": {…}}` y un token de `POST /auth/token`. Desde la UI: botón *Trigger* con el formulario de parámetros.
+Through the REST API: `POST /api/v2/dags/medicitas_olap_pipeline/dagRuns` with `{"dag_run_id": "…", "logical_date": null, "conf": {…}}` and a token from `POST /auth/token`. From the UI: the *Trigger* button with the parameter form.
 
-Al despausar el DAG, Airflow crea además la corrida programada de la hora en curso. Si todavía no hay carga inicial, esa corrida `incremental` falla con código 3 ("no checkpoint yet (run --mode initial)") sin reintentos: es el comportamiento esperado. El procedimiento completo está en [operations.md](operations.md).
+Unpausing the DAG also creates the scheduled run for the current hour. If there is no initial load yet, that `incremental` run fails with code 3 ("no checkpoint yet (run --mode initial)") without retries: this is the expected behavior. The full procedure is in [operations.md](operations.md).
 
-## 8. Pruebas
+## 8. Tests
 
-- `tests/unit/test_orchestration.py`: parámetros por defecto e inconsistentes, meses de un periodo, comandos, clasificación del código de salida y el DAG parseado por Airflow (cron, catch-up, pausa, concurrencia, reintentos, orden de fases, ramas, setup/teardowns, lease y fallas solo en el primer intento).
-- `tests/integration/test_pipeline_dag.py`: corridas reales por la API REST en el espacio `test`: entrada inválida (falla sin reintento, teardowns que registran `FAILED` y liberan el lease), falla inyectada en staging y reintento exitoso, dos disparos simultáneos (el segundo espera), reproceso de todos los meses con las mismas citas visibles.
+- `tests/unit/test_orchestration.py`: default and inconsistent parameters, the months of a period, commands, exit-code classification, and the DAG as parsed by Airflow (cron, catch-up, pause, concurrency, retries, phase order, branches, setup/teardowns, lease, and failures only on the first try).
+- `tests/integration/test_pipeline_dag.py`: real runs through the REST API in the `test` space: invalid input (fails without a retry, teardowns record `FAILED` and release the lease), an injected staging failure and a successful retry, two simultaneous triggers (the second waits), and reprocessing of every month with the same appointments visible.

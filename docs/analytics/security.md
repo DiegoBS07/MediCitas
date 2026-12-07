@@ -1,80 +1,80 @@
-# Aislamiento, privacidad y seguridad
+# Isolation, privacy and security
 
-La capa analítica usa solo datos sintéticos, nunca recibe datos de pacientes y expone a cada clínica únicamente sus propios resultados. Las cuentas de servicio tienen el mínimo necesario y los secretos llegan solo por variables de entorno.
+The analytics layer uses only synthetic data, never receives patient data and exposes to each clinic only its own results. The service accounts have the minimum they need and the secrets arrive only through environment variables.
 
-## 1. Privacidad: exclusión en el origen
+## 1. Privacy: exclusion at the source
 
-Los datos de pacientes no se filtran después: **nunca se extraen**. Las cuentas de extracción solo tienen `SELECT` sobre las columnas del esquema de extracción ([extracción](extraction.md#1-esquema-de-extracción)), así que `patient_id`, `cancel_reason`, sujetos de Keycloak, `saga_id`, notas clínicas, auditoría y `identity.patients` no pueden llegar a los lotes crudos, al warehouse ni a los logs.
+Patient data is not filtered out afterwards: **it is never extracted**. The extraction accounts only have `SELECT` on the columns of the extraction schema ([extraction](extraction.md#1-extraction-schema)), so `patient_id`, `cancel_reason`, Keycloak subjects, `saga_id`, clinical notes, audit and `identity.patients` cannot reach the raw batches, the warehouse or the logs.
 
-| Garantía | Comprobación |
+| Guarantee | Check |
 |---|---|
-| Las cuentas de extracción no pueden leer columnas prohibidas | `tests/integration/test_oltp_extraction_contract.py`: `SELECT patient_id`, `SELECT *`, `cancel_reason`, `clinical_notes`, `audit_log`, `outbox_messages`… fallan con error de privilegios |
-| Los lotes crudos solo tienen los campos del contrato | `tests/integration/test_raw_privacy.py` revisa cada registro y cada manifiesto |
-| Staging, cuarentena y warehouse no tienen columnas prohibidas | `tests/unit/test_staging_schemas.py`, `tests/unit/test_warehouse_model.py` |
-| Los logs no copian registros | Los jobs registran solo los campos que pasan explícitamente (identificadores de cita y de lote, conteos, rutas, estados) |
+| The extraction accounts cannot read forbidden columns | `tests/integration/test_oltp_extraction_contract.py`: `SELECT patient_id`, `SELECT *`, `cancel_reason`, `clinical_notes`, `audit_log`, `outbox_messages`… fail with a privilege error |
+| The raw batches only have the contract's fields | `tests/integration/test_raw_privacy.py` checks every record and every manifest |
+| Staging, quarantine and warehouse have no forbidden columns | `tests/unit/test_staging_schemas.py`, `tests/unit/test_warehouse_model.py` |
+| The logs do not copy records | The jobs log only the fields they pass explicitly (appointment and batch identifiers, counts, paths, statuses) |
 
-Los nombres de profesionales sí están en el warehouse: son necesarios para el desglose por profesional que exige el enunciado y son datos del personal de la clínica, no de pacientes.
+Professional names are in the warehouse: they are needed for the breakdown by professional that the statement requires, and they are data about the clinic's staff, not about patients.
 
-## 2. Aislamiento entre clínicas en Superset
+## 2. Isolation between clinics in Superset
 
-| Capa | Mecanismo |
+| Layer | Mechanism |
 |---|---|
-| Datos | Cada vista expuesta conserva `tenant_id` |
-| Rol por clínica | `clinic_<slug>` con una regla RLS *Regular* `tenant_id = '<uuid de la clínica>'` sobre **los tres** datasets expuestos (`v_appointment_analytics`, `v_load_status`, `v_pipeline_operations`) |
-| Rol mínimo | `clinic_viewer` (sección 3), común a todas las cuentas de clínica |
-| Cuenta | `admin.<slug>` = `clinic_viewer` + `clinic_<slug>` |
-| Conexión | "MediCitas Warehouse" con `allow_dml=false`, `expose_in_sqllab=false`, sin CTAS/CVAS, subida de archivos, consultas asíncronas ni suplantación |
-| Plantillas | `ENABLE_TEMPLATE_PROCESSING = False`: ningún parámetro del usuario se convierte en SQL |
+| Data | Each exposed view keeps `tenant_id` |
+| Role per clinic | `clinic_<slug>` with a *Regular* RLS rule `tenant_id = '<clinic uuid>'` over **the three** exposed datasets (`v_appointment_analytics`, `v_load_status`, `v_pipeline_operations`) |
+| Minimal role | `clinic_viewer` (section 3), shared by every clinic account |
+| Account | `admin.<slug>` = `clinic_viewer` + `clinic_<slug>` |
+| Connection | "MediCitas Warehouse" with `allow_dml=false`, `expose_in_sqllab=false`, without CTAS/CVAS, file upload, asynchronous queries or impersonation |
+| Templates | `ENABLE_TEMPLATE_PROCESSING = False`: no user parameter becomes SQL |
 
-La RLS se aplica en la consulta que Superset envía al Thrift Server, así que vale para los gráficos, para la API de datos (`POST /api/v1/chart/data`) y para el contenido cacheado: la clave de caché incluye el filtro RLS, por lo que una clínica nunca recibe la respuesta cacheada de otra. Un filtro del dashboard no es la autorización: el filtro de clínica solo ofrece las opciones que la RLS ya permite.
+The RLS is applied in the query Superset sends to the Thrift Server, so it holds for the charts, for the data API (`POST /api/v1/chart/data`) and for cached content: the cache key includes the RLS filter, so a clinic never receives another clinic's cached answer. A dashboard filter is not the authorization: the clinic filter only offers the options the RLS already allows.
 
-`tests/integration/test_superset_security.py` lo comprueba con sesiones como las de un navegador (formulario de login y token CSRF): cada cuenta de clínica recibe solo su clínica aunque filtre por el `tenant_id` de otra o añada `OR 1 = 1`; la misma consulta con dos cuentas da dos resultados distintos y correctos; la segunda consulta idéntica sale de la caché sin cruzar clínicas.
+`tests/integration/test_superset_security.py` checks it with browser-like sessions (login form and CSRF token): each clinic account receives only its clinic even if it filters by another clinic's `tenant_id` or adds `OR 1 = 1`; the same query with two accounts gives two different and correct results; the second identical query comes from the cache without crossing clinics.
 
-## 3. Permisos de las cuentas de Superset
+## 3. Permissions of the Superset accounts
 
-| Cuenta | Roles | Puede | No puede |
+| Account | Roles | Can | Cannot |
 |---|---|---|---|
-| Administrador (`SUPERSET_ADMIN_USERNAME`, reservada al evaluador) | `Admin` | Todo, sin RLS | — |
-| `admin.<slug>` (una por clínica: `clinica-san-jose`, `centro-medico-heredia`, `clinica-del-istmo`) | `clinic_viewer` + `clinic_<slug>` | Ver el dashboard "Indicadores de citas" y sus gráficos, usar los filtros nativos, solo los datasets `v_appointment_analytics` y `v_load_status`, siempre con su `tenant_id` | SQL Lab, editar datasets, gráficos, dashboards, reglas RLS o conexiones, explore, exportar CSV o el dashboard, listar datasets, `v_pipeline_operations`, el dashboard de operación, las tablas base |
-| `SUPERSET_PIPELINE_USERNAME` | `pipeline_cache_invalidation` | `can_read`/`can_write` sobre `Dataset` y co-propiedad de los tres datasets expuestos (para actualizarlos e invalidar la caché), `can_read on SecurityRestApi` (token CSRF) | Todo lo demás |
+| Administrator (`SUPERSET_ADMIN_USERNAME`, reserved for the evaluator) | `Admin` | Everything, without RLS | — |
+| `admin.<slug>` (one per clinic: `clinica-san-jose`, `centro-medico-heredia`, `clinica-del-istmo`) | `clinic_viewer` + `clinic_<slug>` | View the "Indicadores de citas" dashboard and its charts, use the native filters, only the `v_appointment_analytics` and `v_load_status` datasets, always with their own `tenant_id` | SQL Lab, editing datasets, charts, dashboards, RLS rules or connections, explore, exporting CSV or the dashboard, listing datasets, `v_pipeline_operations`, the operations dashboard, the base tables |
+| `SUPERSET_PIPELINE_USERNAME` | `pipeline_cache_invalidation` | `can_read`/`can_write` on `Dataset` and co-ownership of the three exposed datasets (to update them and invalidate the cache), `can_read on SecurityRestApi` (CSRF token) | Everything else |
 
-Permisos exactos de `clinic_viewer`: `can_read on Dashboard`, `can_read on Chart`, `can_dashboard on Superset`, `can_read`/`can_write on DashboardFilterStateRestApi` (estado de los filtros de la página), `can_time_range on Api`, `can_log on Superset`, `can_get on MenuApi`, `menu_access on Dashboards` y `datasource_access` sobre los dos datasets. `superset-init` fija los permisos de cada rol **exactamente** en cada arranque, así que un permiso agregado a mano desaparece al reiniciar. Las pruebas negativas verifican cada prohibición: SQL Lab, edición, exportación, el dataset del pipeline y la lista de datasets responden 403; el dashboard de operación, 404.
+Exact permissions of `clinic_viewer`: `can_read on Dashboard`, `can_read on Chart`, `can_dashboard on Superset`, `can_read`/`can_write on DashboardFilterStateRestApi` (state of the page's filters), `can_time_range on Api`, `can_log on Superset`, `can_get on MenuApi`, `menu_access on Dashboards` and `datasource_access` on the two datasets. `superset-init` sets each role's permissions **exactly** on every start, so a permission added by hand disappears on restart. The negative tests verify each prohibition: SQL Lab, editing, export, the pipeline's dataset and the dataset list answer 403; the operations dashboard, 404.
 
-## 4. Red y acceso a los servicios
+## 4. Network and access to the services
 
-| Elemento | Configuración |
+| Element | Configuration |
 |---|---|
-| Red `analytics-internal` | Solo los servicios analíticos y el contenedor de pruebas. Los servicios OLTP no están en ella: el API gateway no resuelve `spark-thrift-server` |
-| Red `medicitas` (OLTP) | De los servicios analíticos, solo `airflow-scheduler` (para extraer) y `analytics-tests` |
-| Puertos publicados | Solo las dos UIs, en `127.0.0.1`: Airflow `127.0.0.1:8081` y Superset `127.0.0.1:8088`. `analytics-postgres`, Hive Metastore y el Thrift Server no publican puertos |
-| Volumen del lago | Montado solo en los servicios de confianza (`hive-metastore`, `spark-thrift-server`, `warehouse-ddl`, `airflow-*`, `analytics-tests`), con un grupo común (GID 1500) |
-| Thrift Server | Sin autenticación (`hive.server2.authentication=NONE`): por eso no se publica ningún puerto, solo lo alcanzan servicios de la red interna, y Superset lo usa con una conexión sin DML ni SQL Lab para clínicas |
+| `analytics-internal` network | Only the analytics services and the test container. The OLTP services are not on it: the API gateway does not resolve `spark-thrift-server` |
+| `medicitas` network (OLTP) | Of the analytics services, only `airflow-scheduler` (to extract) and `analytics-tests` |
+| Published ports | Only the two UIs, on `127.0.0.1`: Airflow `127.0.0.1:8081` and Superset `127.0.0.1:8088`. `analytics-postgres`, Hive Metastore and the Thrift Server publish no ports |
+| Lake volume | Mounted only in the trusted services (`hive-metastore`, `spark-thrift-server`, `warehouse-ddl`, `airflow-*`, `analytics-tests`), with a common group (GID 1500) |
+| Thrift Server | No authentication (`hive.server2.authentication=NONE`): that is why no port is published, only services on the internal network reach it, and Superset uses it through a connection without DML and without SQL Lab for clinics |
 
-Los usuarios finales no tienen acceso directo al warehouse ni al metastore. Las consolas administrativas son herramientas del evaluador: las UIs con la cuenta de administrador y beeline por `docker compose exec` ([operations.md](operations.md#7-acceso-del-evaluador)).
+End users have no direct access to the warehouse or the metastore. The administrative consoles are evaluator tools: the UIs with the administrator account and beeline through `docker compose exec` ([operations.md](operations.md#7-evaluator-access)).
 
-## 5. Cuentas de servicio
+## 5. Service accounts
 
-| Cuenta | Dónde | Permisos | Secreto |
+| Account | Where | Permissions | Secret |
 |---|---|---|---|
-| `sch_etl_extractor` | PostgreSQL OLTP, `medicitas_scheduler` | `CONNECT`; `USAGE` en `scheduling`; `SELECT` por columna en `appointments`, `tenants`, `catalog_services` y `catalog_professionals`; política `etl_extraction` de solo lectura; `NOBYPASSRLS`; sesión de solo lectura | `SCH_ETL_EXTRACTOR_PASSWORD` |
-| `cat_etl_extractor` | PostgreSQL OLTP, `medicitas_catalog` | `SELECT (id, tenant_id, name)` en `catalog.specialties`; igual que la anterior | `CAT_ETL_EXTRACTOR_PASSWORD` |
-| `analytics_superuser` | `analytics-postgres` | Superusuario, solo para los one-shot `analytics-db-bootstrap` y `analytics-control-migrate` | `ANALYTICS_POSTGRES_PASSWORD` |
-| `analytics_control_owner` | `analytics-postgres/analytics_control` | `NOLOGIN`; dueño de los esquemas y tablas de control (Flyway hace `SET ROLE` a él) | — |
-| `analytics_control_app` | `analytics-postgres/analytics_control` | `CONNECT`, `USAGE` y `SELECT/INSERT/UPDATE/DELETE` en las tablas de control; sin `TRUNCATE` ni `CREATE`. La usa el pipeline | `ANALYTICS_CONTROL_DB_PASSWORD` |
-| `hive_metastore_owner` | `analytics-postgres/hive_metastore` | Dueño del esquema del metastore | `HIVE_METASTORE_DB_PASSWORD` |
-| `airflow_owner` | `analytics-postgres/airflow` | Dueño del metadato de Airflow | `AIRFLOW_DB_PASSWORD` |
-| `superset_owner` | `analytics-postgres/superset` | Dueño del metadato de Superset | `SUPERSET_DB_PASSWORD` |
-| Cuenta del pipeline | Superset | Sección 3: solo actualizar los datasets expuestos | `SUPERSET_PIPELINE_USERNAME`, `SUPERSET_PIPELINE_PASSWORD` |
-| Administrador de Airflow | Airflow | Rol `Admin` (reservado al evaluador) | `AIRFLOW_ADMIN_USERNAME`, `AIRFLOW_ADMIN_PASSWORD` |
-| Administrador de Superset | Superset | Rol `Admin` (reservado al evaluador) | `SUPERSET_ADMIN_USERNAME`, `SUPERSET_ADMIN_PASSWORD` |
-| Cuentas de clínica | Superset | Sección 3 | `SUPERSET_CLINIC_USER_PASSWORD` (común, de prueba) |
-| `superset` (usuario de conexión) | Spark Thrift Server | Usuario de sesión sin autenticación; la conexión no permite DML | — |
+| `sch_etl_extractor` | OLTP PostgreSQL, `medicitas_scheduler` | `CONNECT`; `USAGE` on `scheduling`; per-column `SELECT` on `appointments`, `tenants`, `catalog_services` and `catalog_professionals`; read-only `etl_extraction` policy; `NOBYPASSRLS`; read-only session | `SCH_ETL_EXTRACTOR_PASSWORD` |
+| `cat_etl_extractor` | OLTP PostgreSQL, `medicitas_catalog` | `SELECT (id, tenant_id, name)` on `catalog.specialties`; otherwise like the previous one | `CAT_ETL_EXTRACTOR_PASSWORD` |
+| `analytics_superuser` | `analytics-postgres` | Superuser, only for the `analytics-db-bootstrap` and `analytics-control-migrate` one-shots | `ANALYTICS_POSTGRES_PASSWORD` |
+| `analytics_control_owner` | `analytics-postgres/analytics_control` | `NOLOGIN`; owner of the control schemas and tables (Flyway does `SET ROLE` to it) | — |
+| `analytics_control_app` | `analytics-postgres/analytics_control` | `CONNECT`, `USAGE` and `SELECT/INSERT/UPDATE/DELETE` on the control tables; no `TRUNCATE` or `CREATE`. Used by the pipeline | `ANALYTICS_CONTROL_DB_PASSWORD` |
+| `hive_metastore_owner` | `analytics-postgres/hive_metastore` | Owner of the metastore schema | `HIVE_METASTORE_DB_PASSWORD` |
+| `airflow_owner` | `analytics-postgres/airflow` | Owner of the Airflow metadata | `AIRFLOW_DB_PASSWORD` |
+| `superset_owner` | `analytics-postgres/superset` | Owner of the Superset metadata | `SUPERSET_DB_PASSWORD` |
+| Pipeline account | Superset | Section 3: only updating the exposed datasets | `SUPERSET_PIPELINE_USERNAME`, `SUPERSET_PIPELINE_PASSWORD` |
+| Airflow administrator | Airflow | `Admin` role (reserved for the evaluator) | `AIRFLOW_ADMIN_USERNAME`, `AIRFLOW_ADMIN_PASSWORD` |
+| Superset administrator | Superset | `Admin` role (reserved for the evaluator) | `SUPERSET_ADMIN_USERNAME`, `SUPERSET_ADMIN_PASSWORD` |
+| Clinic accounts | Superset | Section 3 | `SUPERSET_CLINIC_USER_PASSWORD` (shared, for testing) |
+| `superset` (connection user) | Spark Thrift Server | Session user without authentication; the connection does not allow DML | — |
 
-`analytics-postgres` revoca todo de `PUBLIC` en cada base: cada cuenta solo entra a la suya.
+`analytics-postgres` revokes everything from `PUBLIC` in each database: each account can only enter its own.
 
-## 6. Secretos
+## 6. Secrets
 
-- Todos los secretos llegan por variables de entorno desde `.env`, que Git ignora. `.env.example` tiene marcadores de desarrollo local para que la pila arranque sin pasos manuales; deben cambiarse en cualquier entorno compartido.
-- Airflow recibe las conexiones como `AIRFLOW_CONN_*` en JSON y la URI de su metadato se construye desde el entorno al arrancar; Superset lee todo de `superset_config.py`, que a su vez lee el entorno; la contraseña del metastore se inyecta en `hive-site.xml` al arrancar el contenedor (con escape XML).
-- `AnalyticsConfig` nunca muestra contraseñas en su `repr` y los logs no registran secretos.
-- El repositorio no contiene credenciales reales, `.venv`, `node_modules` ni volúmenes de datos.
+- Every secret arrives through environment variables from `.env`, which Git ignores. `.env.example` has local development placeholders so the stack starts without manual steps; they must be changed in any shared environment.
+- Airflow receives the connections as `AIRFLOW_CONN_*` in JSON and the URI of its metadata is built from the environment at startup; Superset reads everything from `superset_config.py`, which in turn reads the environment; the metastore password is injected into `hive-site.xml` when the container starts (with XML escaping).
+- `AnalyticsConfig` never shows passwords in its `repr`, and the logs do not record secrets.
+- The repository contains no real credentials, `.venv`, `node_modules` or data volumes.

@@ -36,10 +36,10 @@ def test_markers_docstrings_and_outcomes_are_read_and_problems_reported(tmp_path
     assert vitest[0].requirements == ["CA8"]
 
     found = problems([*cases, *vitest])
-    assert "prueba de aceptación sin E2/CA/SCD2: tests/acceptance/test_unmarked.py::test_nothing" in found
-    assert any(item.startswith("prueba fallida: tests/acceptance/test_ca6_indicators.py::test_rates[b-none]")
+    assert "acceptance test without E2/CA/SCD2: tests/acceptance/test_unmarked.py::test_nothing" in found
+    assert any(item.startswith("failed test: tests/acceptance/test_ca6_indicators.py::test_rates[b-none]")
                for item in found)
-    missing = {item.removeprefix("requisito sin prueba aprobada: ") for item in found if item.startswith("requisito")}
+    missing = {item.removeprefix("requirement without a passing test: ") for item in found if item.startswith("requirement")}
     assert missing == set(REQUIREMENTS) - {"E2-9", "CA6", "CA8"}
 
 
@@ -50,4 +50,4 @@ def test_the_matrix_is_written_even_when_it_fails(tmp_path: Path) -> None:
     assert main(["--junit", str(pytest_xml), "--output", str(output)]) == 1
     text = output.read_text("utf-8")
     assert "| `tests/acceptance/test_ca6_indicators.py::test_rates` | control set. | equal values. |" in text
-    assert "❌ 1/2 fallidas: assert 0.4 == 0.5" in text
+    assert "❌ 1/2 failed: assert 0.4 == 0.5" in text

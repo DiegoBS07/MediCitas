@@ -1,36 +1,38 @@
-# Indicadores y dashboard
+# Indicators and dashboard
 
-Los cuatro indicadores tienen **una sola definición** que existe en dos lugares verificados entre sí: consultas Spark SQL versionadas (`analytics-plane/sql/indicators/`) y métricas del dataset `v_appointment_analytics` en Superset. La prueba `test_dashboard_metrics_equal_the_versioned_indicator_queries` ejecuta ambas para una clínica y exige el mismo resultado, y la prueba CA6 compara las consultas con valores derivados a mano del conjunto de control.
+The four indicators have **a single definition** that exists in two places checked against each other: versioned Spark SQL queries (`analytics-plane/sql/indicators/`) and metrics of the `v_appointment_analytics` dataset in Superset. The test `test_dashboard_metrics_equal_the_versioned_indicator_queries` runs both for a clinic and requires the same result, and the CA6 test compares the queries with values derived by hand from the control data set.
 
-## 1. Fórmulas
+## 1. Formulas
 
-Todas se calculan sobre `medicitas_dw.v_appointment_analytics` (el hecho con sus etiquetas, protegido por la compuerta), por clínica y por **periodo de atención programada** (fecha local de `scheduled_start`), con desglose opcional por profesional o servicio.
+All of them are computed over `medicitas_dw.v_appointment_analytics` (the fact with its labels, protected by the gate), per clinic and per **period of scheduled care** (local date of `scheduled_start`), with an optional breakdown by professional or service.
 
-| # | Indicador | Fórmula | Unidad | Qué representa |
+| # | Indicator | Formula | Unit | What it represents |
 |---|---|---|---|---|
-| a | Citas por estado y periodo | `COUNT(*)` por `status_code` y mes de atención | citas | Volumen de citas programadas en el periodo según su estado actual. "Reprogramada" es un estado propio: la cita original queda reprogramada y la nueva cuenta por separado en su propio mes |
-| b | Tasa de ausentismo | `SUM(is_no_show) / NULLIF(SUM(is_attended) + SUM(is_no_show), 0)` | % | De las citas con desenlace registrado, qué fracción no se presentó. Las reservadas sin desenlace y las canceladas no entran |
-| c | Tasa de cancelación | `SUM(is_cancelled) / NULLIF(SUM(is_booked) + SUM(is_attended) + SUM(is_no_show) + SUM(is_cancelled), 0)` | % | De las citas programadas en el periodo, qué fracción se canceló. Excluye las reprogramadas, que no son una cancelación ni una cita vigente |
-| d | Anticipación promedio | `AVG(lead_time_hours)` con `status_code <> 'rescheduled'` | horas | Tiempo medio entre la creación de la cita y su inicio programado. Una cita nacida de una reprogramación usa su propio `created_at` |
+| a | Appointments by status and period | `COUNT(*)` by `status_code` and month of care | appointments | Volume of appointments scheduled in the period according to their current status. "Reprogramada" (rescheduled) is a status of its own: the original appointment stays rescheduled and the new one counts separately in its own month |
+| b | No-show rate | `SUM(is_no_show) / NULLIF(SUM(is_attended) + SUM(is_no_show), 0)` | % | Of the appointments with a recorded outcome, the fraction that did not show up. Booked appointments without an outcome and cancelled ones are not included |
+| c | Cancellation rate | `SUM(is_cancelled) / NULLIF(SUM(is_booked) + SUM(is_attended) + SUM(is_no_show) + SUM(is_cancelled), 0)` | % | Of the appointments scheduled in the period, the fraction that was cancelled. Excludes rescheduled ones, which are neither a cancellation nor a live appointment |
+| d | Average lead time | `AVG(lead_time_hours)` with `status_code <> 'rescheduled'` | hours | Mean time between the creation of the appointment and its scheduled start. An appointment born from a reschedule uses its own `created_at` |
 
-**Denominador nulo.** `NULLIF(…, 0)` convierte un denominador cero en `NULL`: el indicador no existe para ese grupo (por ejemplo, una clínica sin desenlaces en el periodo) y el dashboard muestra "Sin datos", nunca un 0 % engañoso.
+**Null denominator.** `NULLIF(…, 0)` turns a zero denominator into `NULL`: the indicator does not exist for that group (for example, a clinic without outcomes in the period) and the dashboard shows "Sin datos" ("no data"), never a misleading 0 %.
 
-**Cociente de sumas.** Las tasas se recalculan como suma de numeradores entre suma de denominadores para cualquier combinación de filtros. Nunca se promedian tasas ya calculadas, que daría el mismo peso a un grupo de 2 citas que a uno de 200.
+**Ratio of sums.** The rates are recomputed as the sum of numerators over the sum of denominators for any combination of filters. Already computed rates are never averaged, which would give a group of 2 appointments the same weight as one of 200.
 
-## 2. Consultas versionadas
+## 2. Versioned queries
 
-| Archivo | Columnas de salida |
+| File | Output columns |
 |---|---|
-| `a_citas_por_estado.sql` | `periodo` (mes de atención), `desglose`, `estado`, `citas` |
-| `b_tasa_ausentismo.sql` | `desglose`, `ausentes`, `denominador`, `tasa_ausentismo` |
-| `c_tasa_cancelacion.sql` | `desglose`, `canceladas`, `denominador`, `tasa_cancelacion` |
-| `d_anticipacion_promedio.sql` | `desglose`, `citas`, `anticipacion_promedio_horas` |
+| `a_citas_por_estado.sql` | `periodo` (month of care), `desglose` (breakdown), `estado` (status), `citas` (appointments) |
+| `b_tasa_ausentismo.sql` | `desglose`, `ausentes` (no-shows), `denominador`, `tasa_ausentismo` (no-show rate) |
+| `c_tasa_cancelacion.sql` | `desglose`, `canceladas` (cancelled), `denominador`, `tasa_cancelacion` (cancellation rate) |
+| `d_anticipacion_promedio.sql` | `desglose`, `citas`, `anticipacion_promedio_horas` (average lead time in hours) |
 
-Marcadores: `:warehouse` (base del espacio de ejecución, nunca del usuario), `:tenant_id` (UUID), `:period_from`, `:period_to` (`YYYY-MM-DD`, ambos incluidos) y `:breakdown` (lista blanca: `none`, `professional` o `service`, traducida a una columna fija). Antes de ejecutar nada, `run_indicator` valida estrictamente cada valor: UUID en minúsculas, fechas reales en orden y desglose de la lista; un intento de inyección se rechaza sin consultar.
+The file and column names are in Spanish because they are the labels the dashboard shows.
 
-Además del rango de `scheduled_date`, cada consulta filtra la columna de partición: `scheduled_month BETWEEN date_format(:period_from, 'yyyy-MM') AND date_format(:period_to, 'yyyy-MM')`. El predicado no cambia el resultado (los dos valores se derivan del mismo instante local), pero hace que Spark lea solo los meses del periodo en lugar de todas las particiones del hecho ([informe de rendimiento](performance-report.md#9-hallazgo-aplicado-poda-en-las-consultas-de-los-indicadores)).
+Markers: `:warehouse` (database of the execution space, never from the user), `:tenant_id` (UUID), `:period_from`, `:period_to` (`YYYY-MM-DD`, both included) and `:breakdown` (allow-list: `none`, `professional` or `service`, translated into a fixed column). Before running anything, `run_indicator` strictly validates every value: lowercase UUID, real dates in order and a breakdown from the list; an injection attempt is rejected without querying.
 
-Ejecución en el contenedor `analytics-tests`, que monta `sql/indicators/` (una línea JSON por fila):
+Besides the `scheduled_date` range, each query filters the partition column: `scheduled_month BETWEEN date_format(:period_from, 'yyyy-MM') AND date_format(:period_to, 'yyyy-MM')`. The predicate does not change the result (both values derive from the same local instant), but it makes Spark read only the months of the period instead of every partition of the fact ([performance report](performance-report.md#9-applied-finding-pruning-in-the-indicator-queries)).
+
+Run in the `analytics-tests` container, which mounts `sql/indicators/` (one JSON line per row):
 
 ```bash
 docker compose run --rm analytics-tests python -m medicitas_analytics.jobs.run_indicator --indicator b \
@@ -38,30 +40,30 @@ docker compose run --rm analytics-tests python -m medicitas_analytics.jobs.run_i
   --period-from 2026-10-01 --period-to 2026-12-31 --breakdown professional [--env main|test|perf]
 ```
 
-## 3. Dashboard "Indicadores de citas"
+## 3. "Indicadores de citas" dashboard
 
-Superset (`http://127.0.0.1:8088`), provisionado automáticamente en cada arranque desde la exportación versionada `analytics-plane/superset/bundle/medicitas/`.
+Superset (`http://127.0.0.1:8088`), provisioned automatically on every start from the versioned export `analytics-plane/superset/bundle/medicitas/`. The dashboard labels are in Spanish, the language of the clinics' users.
 
-| Elemento | Contenido |
+| Element | Content |
 |---|---|
-| Última carga completada | Por clínica: instante y publicación (`v_load_status`) |
-| Nota | El tablero no es tiempo real; "Sin datos" significa que no hay denominador; el periodo es la fecha de atención programada en hora local; la especialidad del profesional es la que tenía al reservarse la cita |
-| a. Citas por estado y mes de atención | Barras apiladas por estado |
-| b. Tasa de ausentismo, c. Tasa de cancelación | Porcentaje |
-| d. Anticipación promedio | Horas |
-| Desglose por profesional, Desglose por servicio | Tablas con los cuatro indicadores |
-| Filtros nativos | Clínica, Periodo de atención programada, Profesional, Servicio, Especialidad |
+| Última carga completada (last completed load) | Per clinic: instant and publication (`v_load_status`) |
+| Note | The dashboard is not real time; "Sin datos" means there is no denominator; the period is the date of scheduled care in local time; the professional's specialty is the one they had when the appointment was booked |
+| a. Citas por estado y mes de atención | Stacked bars by status |
+| b. Tasa de ausentismo, c. Tasa de cancelación | Percentage |
+| d. Anticipación promedio | Hours |
+| Desglose por profesional, Desglose por servicio | Tables with the four indicators |
+| Native filters | Clinic, Period of scheduled care, Professional, Service, Specialty |
 
-El filtro de clínica es una comodidad del tablero, no la autorización: para una cuenta de clínica sus opciones ya vienen restringidas por la RLS a su propia clínica ([seguridad](security.md)). El dashboard **Operación del pipeline** (corridas, conteos y estado, sobre `v_pipeline_operations`) es solo para administradores.
+The clinic filter is a convenience of the dashboard, not the authorization: for a clinic account its options are already restricted by the RLS to its own clinic ([security](security.md)). The **Operación del pipeline** dashboard (runs, counts and status, over `v_pipeline_operations`) is for administrators only.
 
-Después de cada publicación en `main`, la tarea `invalidate_superset_cache` actualiza los datasets expuestos; eso cambia su `changed_on`, que forma parte de la clave de caché de los gráficos, así que la consulta siguiente se recalcula con los datos nuevos. Mientras la compuerta está cerrada, los gráficos muestran el mensaje de la compuerta y el error no se cachea.
+After every publication in `main`, the `invalidate_superset_cache` task updates the exposed datasets; that changes their `changed_on`, which is part of the charts' cache key, so the next query is recomputed with the new data. While the gate is closed, the charts show the gate's message and the error is not cached.
 
-## 4. Limitaciones
+## 4. Limitations
 
-- **Lote, no tiempo real.** Los indicadores reflejan la última publicación (como máximo una hora de retraso con el DAG activo); la tarjeta de última carga lo muestra.
-- **Estado actual, no histórico.** El hecho es un snapshot acumulativo: una cita cancelada después de haber estado reservada cuenta solo como cancelada. El indicador a describe el estado de hoy de las citas del periodo, no cuántas estaban reservadas en una fecha pasada.
-- **Periodo por fecha de atención.** Una cita reservada en octubre para diciembre cuenta en diciembre. Las citas futuras reservadas aparecen en meses que todavía no ocurrieron.
-- **Ausentismo solo con desenlace registrado.** Una cita pasada sin desenlace registrado sigue como reservada y no entra en el denominador de b.
-- **Especialidad histórica.** El desglose usa la especialidad que tenía el profesional al crearse la cita; si el scheduler recibió tarde un cambio de especialidad, la cita queda con la versión anterior.
-- **`held` y `released` no son citas.** Una reserva temporal que expiró o se liberó nunca llega al hecho; la conciliación de cada corrida las cuenta aparte.
-- **Superset no poda particiones.** El filtro de periodo del tablero filtra por `scheduled_date` y no por la columna de partición; añadirle el predicado del mes requeriría plantillas Jinja, que están desactivadas para que una cuenta de clínica no pueda inyectar SQL. Con el volumen de `main` no se nota; con volúmenes grandes cada gráfico leería todas las particiones.
+- **Batch, not real time.** The indicators reflect the last publication (at most one hour late with the DAG active); the last-load card shows it.
+- **Current status, not history.** The fact is an accumulating snapshot: an appointment cancelled after being booked counts only as cancelled. Indicator a describes today's status of the period's appointments, not how many were booked at a past date.
+- **Period by date of care.** An appointment booked in October for December counts in December. Booked future appointments appear in months that have not happened yet.
+- **No-shows only with a recorded outcome.** A past appointment without a recorded outcome stays booked and does not enter the denominator of b.
+- **Historical specialty.** The breakdown uses the specialty the professional had when the appointment was created; if the scheduler received a specialty change late, the appointment keeps the previous version.
+- **`held` and `released` are not appointments.** A temporary hold that expired or was released never reaches the fact; each run's reconciliation counts them separately.
+- **Superset does not prune partitions.** The dashboard's period filter filters by `scheduled_date` and not by the partition column; adding the month predicate would require Jinja templates, which are disabled so that a clinic account cannot inject SQL. With the volume of `main` it is not noticeable; with large volumes every chart would read every partition.

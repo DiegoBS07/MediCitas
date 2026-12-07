@@ -113,7 +113,7 @@ docs/                design, route contract, multi-tenancy, isolation level and 
 
 ## Analytics layer (Stage 2)
 
-Batch OLAP layer (Airflow, PySpark, Parquet, Hive Metastore, Spark Thrift Server and Superset), started by the same `docker compose up`. Code in [`analytics-plane/`](analytics-plane/) and documentation in [`docs/analytics/`](docs/analytics/README.md) (the Stage 2 documents are written in Spanish):
+Batch OLAP layer (Airflow, PySpark, Parquet, Hive Metastore, Spark Thrift Server and Superset), started by the same `docker compose up`. Code in [`analytics-plane/`](analytics-plane/) and documentation in [`docs/analytics/`](docs/analytics/):
 
 | Document | Content |
 |---|---|
@@ -131,7 +131,7 @@ Quick start of the whole stack (OLTP + analytics layer). The detailed procedure 
 
 **Requirements in addition to Stage 1:**
 
-- **Memory.** The whole stack peaks at about 5.2 GB with the 8 GB profile of `.env.example`. On Windows, the WSL2 VM needs at least 6 GB: create `%UserProfile%\.wslconfig` with `[wsl2]` and `memory=6GB`, then run `wsl --shutdown` and restart Docker Desktop. The 16 GB profile is in [operations.md](docs/analytics/operations.md#3-perfiles-de-memoria).
+- **Memory.** The whole stack peaks at about 5.2 GB with the 8 GB profile of `.env.example`. On Windows, the WSL2 VM needs at least 6 GB: create `%UserProfile%\.wslconfig` with `[wsl2]` and `memory=6GB`, then run `wsl --shutdown` and restart Docker Desktop. The 16 GB profile is in [operations.md](docs/analytics/operations.md#3-memory-profiles).
 - **Free ports on `127.0.0.1`.** `8081` (Airflow) and `8088` (Superset), configurable with `AIRFLOW_HOST_PORT` and `SUPERSET_HOST_PORT`.
 
 **1. Start.** The same Stage 1 command also builds and configures the analytics layer: metastore, warehouse DDL, Airflow, and Superset with its dashboards, roles and RLS. There are no manual steps.
@@ -170,4 +170,4 @@ docker compose run --rm analytics-tests pytest                 # full suite, inc
 npm test                                                       # Stage 1 regression (CA8)
 ```
 
-To clean up the environment, see [operations.md](docs/analytics/operations.md#8-detener-y-limpiar). `docker compose down -v` deletes every volume, including the OLTP ones.
+To clean up the environment, see [operations.md](docs/analytics/operations.md#8-stop-and-clean-up). `docker compose down -v` deletes every volume, including the OLTP ones.

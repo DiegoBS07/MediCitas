@@ -1,90 +1,90 @@
-# Extracción por lotes
+# Batch extraction
 
-El extractor copia del OLTP a la zona cruda del lago las citas que cambiaron desde el lote anterior y las dimensiones completas. Cada lote queda **completo o descartado**: se escribe en un directorio temporal, se mide, se promueve con `rename` y solo entonces se registra como listo. El punto de control avanza únicamente después de validar el lote leído desde disco.
+The extractor copies from the OLTP to the raw zone of the lake the appointments that changed since the previous batch and the full dimensions. Each batch ends up **complete or discarded**: it is written to a temporary directory, measured, promoted with `rename` and only then registered as ready. The checkpoint advances only after the batch has been validated as read back from disk.
 
-Código: `analytics-plane/etl/src/medicitas_analytics/` (`application/extract_batch.py`, `application/validate_raw_batch.py`, `infrastructure/oltp/`, `infrastructure/raw/`, `infrastructure/control/repository.py`). El extractor es Python con psycopg 3 y **solo serializa**: no transforma valores (las transformaciones son de Spark).
+Code: `analytics-plane/etl/src/medicitas_analytics/` (`application/extract_batch.py`, `application/validate_raw_batch.py`, `infrastructure/oltp/`, `infrastructure/raw/`, `infrastructure/control/repository.py`). The extractor is Python with psycopg 3 and **only serializes**: it does not transform values (transformations belong to Spark).
 
-## 1. Esquema de extracción
+## 1. Extraction schema
 
-Todas las fuentes salen del OLTP con dos cuentas de solo lectura propias (sección 5). Los instantes se escriben en ISO-8601 **con offset**, tal como los devuelve PostgreSQL; los UUID como texto; `change_xid` (`xid8`) como texto. Un tipo no previsto es un error del extractor, nunca una conversión silenciosa.
+Every source leaves the OLTP through two dedicated read-only accounts (section 5). Instants are written in ISO-8601 **with an offset**, exactly as PostgreSQL returns them; UUIDs as text; `change_xid` (`xid8`) as text. An unexpected type is an extractor error, never a silent conversion.
 
-### 1.1 Citas (`appointments`, base `medicitas_scheduler`, tabla `scheduling.appointments`)
+### 1.1 Appointments (`appointments`, database `medicitas_scheduler`, table `scheduling.appointments`)
 
-| Campo | Tipo de origen | Uso analítico |
+| Field | Source type | Analytical use |
 |---|---|---|
-| `appointment_id` | uuid | Clave de negocio de la cita |
-| `tenant_id` | uuid | Clínica: aislamiento y RLS |
-| `professional_id` | uuid | Dimensión profesional |
-| `service_id` | uuid | Dimensión servicio |
-| `starts_at`, `ends_at` | timestamptz | Atención programada y duración |
-| `status` | text | Estado de la cita |
-| `rescheduled_from_id` | uuid, nulo | Vínculo de reprogramación |
-| `created_at` | timestamptz | Anticipación e instante de negocio del SCD2 |
-| `updated_at` | timestamptz | Informativo (no se usa para el corte) |
-| `cancelled_at`, `outcome_recorded_at` | timestamptz, nulos | Hitos del snapshot acumulativo |
-| `version` | integer | Orden monotónico de las versiones de una cita |
-| `change_xid` | xid8 | Marca de cambio que usa el corte incremental |
+| `appointment_id` | uuid | Business key of the appointment |
+| `tenant_id` | uuid | Clinic: isolation and RLS |
+| `professional_id` | uuid | Professional dimension |
+| `service_id` | uuid | Service dimension |
+| `starts_at`, `ends_at` | timestamptz | Scheduled care and duration |
+| `status` | text | Status of the appointment |
+| `rescheduled_from_id` | uuid, nullable | Reschedule link |
+| `created_at` | timestamptz | Lead time and business instant of the SCD2 |
+| `updated_at` | timestamptz | Informational (not used for the cut) |
+| `cancelled_at`, `outcome_recorded_at` | timestamptz, nullable | Milestones of the accumulating snapshot |
+| `version` | integer | Monotonic order of an appointment's versions |
+| `change_xid` | xid8 | Change mark used by the incremental cut |
 
-### 1.2 Dimensiones
+### 1.2 Dimensions
 
-| Fuente | Origen | Campos |
+| Source | Origin | Fields |
 |---|---|---|
-| `clinics` | `scheduling.tenants` (réplica del scheduler) | `tenant_id, slug, name, timezone, version, replicated_at` |
+| `clinics` | `scheduling.tenants` (scheduler replica) | `tenant_id, slug, name, timezone, version, replicated_at` |
 | `professionals` | `scheduling.catalog_professionals` | `professional_id, tenant_id, display_name, specialty_id, status, version, replicated_at` |
 | `services` | `scheduling.catalog_services` | `service_id, tenant_id, specialty_id, name, duration_minutes, status, version, replicated_at` |
-| `specialties` | `catalog.specialties` (base `medicitas_catalog`) | `specialty_id, tenant_id, name` |
+| `specialties` | `catalog.specialties` (database `medicitas_catalog`) | `specialty_id, tenant_id, name` |
 
-Clínicas, profesionales y servicios se leen en el **mismo snapshot** que las citas: las llaves foráneas del scheduler garantizan que todo lo que una cita referencia existe en el lote. El nombre de la especialidad solo existe en el catálogo y se lee en otra conexión; si una especialidad todavía no llegó, el profesional o servicio recibe el nombre `"Pendiente"` (miembro inferido, ver [modelo dimensional](dimensional-model.md)). Las dimensiones son pequeñas y se leen completas en cada lote; el modelo detecta los cambios por versión y por hash.
+Clinics, professionals and services are read in the **same snapshot** as the appointments: the scheduler's foreign keys guarantee that everything an appointment references exists in the batch. The specialty name only exists in the catalog and is read over another connection; if a specialty has not arrived yet, the professional or service gets the name `"Pendiente"` ("pending"; an inferred member, see [dimensional model](dimensional-model.md)). The dimensions are small and are read in full on every batch; the model detects changes by version and by hash.
 
-### 1.3 Datos excluidos
+### 1.3 Excluded data
 
-Nunca se extraen `patient_id`, `cancel_reason`, sujetos de Keycloak (`*_by_subject`, `keycloak_subject`), `user_id`, `saga_id`, `license_number`, notas clínicas, auditoría, outbox ni datos de `identity.patients`. La exclusión es **estructural**: las cuentas de extracción solo tienen `SELECT` sobre las columnas de la tabla anterior, así que un `SELECT patient_id` o `SELECT *` falla con error de privilegios (lo comprueba `tests/integration/test_oltp_extraction_contract.py`) y `tests/integration/test_raw_privacy.py` revisa que ningún registro ni manifiesto tenga otra clave.
+`patient_id`, `cancel_reason`, Keycloak subjects (`*_by_subject`, `keycloak_subject`), `user_id`, `saga_id`, `license_number`, clinical notes, audit, outbox and data from `identity.patients` are never extracted. The exclusion is **structural**: the extraction accounts only have `SELECT` on the columns of the table above, so a `SELECT patient_id` or `SELECT *` fails with a privilege error (checked by `tests/integration/test_oltp_extraction_contract.py`), and `tests/integration/test_raw_privacy.py` checks that no record or manifest has any other key.
 
-## 2. Corte inicial e incremental
+## 2. Initial and incremental cut
 
-### 2.1 Marca de cambio
+### 2.1 Change mark
 
-La tabla de citas tiene `change_xid xid8 NOT NULL DEFAULT pg_current_xact_id()` con un índice B-tree, y el trigger `appointments_track_change` (`BEFORE UPDATE`) fija en cada actualización `version := OLD.version + 1` y `change_xid := pg_current_xact_id()`. El trigger sobrescribe lo que escriba la sentencia, así que la versión es monotónica aunque un servicio olvide incrementarla, y una transición rechazada por la máquina de estados no consume versión (detalle en [cambios sobre el OLTP](changes-from-stage-1.md)).
+The appointments table has `change_xid xid8 NOT NULL DEFAULT pg_current_xact_id()` with a B-tree index, and the `appointments_track_change` trigger (`BEFORE UPDATE`) sets `version := OLD.version + 1` and `change_xid := pg_current_xact_id()` on every update. The trigger overrides whatever the statement writes, so the version is monotonic even if a service forgets to increment it, and a transition rejected by the state machine does not consume a version (details in [changes to the OLTP](changes-from-stage-1.md)).
 
-### 2.2 Algoritmo del lote *k*
+### 2.2 Algorithm of batch *k*
 
-1. `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` en el scheduler; la primera sentencia es `SELECT pg_current_snapshot()`, que fija el snapshot `S_k` de toda la transacción. La sesión trabaja en UTC.
-2. Citas: en la carga inicial, todas; en un incremental, `WHERE change_xid >= :xmin_prev`, donde `xmin_prev` es el `xmin` del snapshot del último lote validado. Clínicas, profesionales y servicios en la misma transacción; especialidades en una conexión de solo lectura al catálogo.
-3. Se escribe el lote (sección 3) y se registra en control con el snapshot completo, `xmin_from = xmin_prev` y `xmin_to = pg_snapshot_xmin(S_k)`.
-4. Solo cuando el lote se valida desde disco, el punto de control de las cinco fuentes pasa a `xmin_to`, en la **misma transacción** que marca el lote `VALIDATED`.
+1. `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` on the scheduler; the first statement is `SELECT pg_current_snapshot()`, which fixes the snapshot `S_k` of the whole transaction. The session works in UTC.
+2. Appointments: in the initial load, all of them; in an incremental load, `WHERE change_xid >= :xmin_prev`, where `xmin_prev` is the `xmin` of the snapshot of the last validated batch. Clinics, professionals and services in the same transaction; specialties over a read-only connection to the catalog.
+3. The batch is written (section 3) and registered in control with the full snapshot, `xmin_from = xmin_prev` and `xmin_to = pg_snapshot_xmin(S_k)`.
+4. Only when the batch is validated from disk does the checkpoint of the five sources move to `xmin_to`, in the **same transaction** that marks the batch `VALIDATED`.
 
-### 2.3 Por qué no hay huecos
+### 2.3 Why there are no gaps
 
-`xmin(S)` es el identificador de la transacción activa más antigua cuando se toma el snapshot. Toda versión de fila que no era visible en `S_{k-1}` la escribió una transacción que en ese momento estaba en curso (su xid es ≥ `xmin(S_{k-1})`) o que obtuvo su xid después (xid ≥ `xmax(S_{k-1})` ≥ `xmin(S_{k-1})`). Por lo tanto, el predicado `change_xid >= xmin(S_{k-1})` captura todo lo confirmado después del corte anterior, sin depender de relojes ni de que los `updated_at` lleguen en orden:
+`xmin(S)` is the identifier of the oldest active transaction when the snapshot is taken. Every row version that was not visible in `S_{k-1}` was written by a transaction that was in progress at that moment (its xid is ≥ `xmin(S_{k-1})`) or that obtained its xid later (xid ≥ `xmax(S_{k-1})` ≥ `xmin(S_{k-1})`). Therefore, the predicate `change_xid >= xmin(S_{k-1})` captures everything committed after the previous cut, without relying on clocks or on `updated_at` values arriving in order:
 
-- **Empates.** No hay orden por tiempo ni por id, así que dos filas con el mismo `updated_at` no se pierden.
-- **Confirmaciones tardías.** Una transacción abierta durante el lote *k* no es visible en `S_k`; su xid queda ≥ `xmin(S_k)` y la lee el lote *k+1*.
-- **Solape.** Lo confirmado antes de `S_{k-1}` con xid en `[xmin, xmax)` se vuelve a leer en el lote siguiente. Esa relectura no duplica: Spark se queda con la versión mayor por cita y la compara con la ya aplicada (`overlap_rows` en `run_metrics` mide cuántas fueron releídas).
-- **Sin pausa.** El corte no bloquea escrituras: las reservas siguen operando durante la extracción.
+- **Ties.** There is no ordering by time or by id, so two rows with the same `updated_at` are not lost.
+- **Late commits.** A transaction open during batch *k* is not visible in `S_k`; its xid stays ≥ `xmin(S_k)` and batch *k+1* reads it.
+- **Overlap.** What was committed before `S_{k-1}` with an xid in `[xmin, xmax)` is read again in the next batch. That re-read does not duplicate: Spark keeps the highest version per appointment and compares it with the one already applied (`overlap_rows` in `run_metrics` measures how many were re-read).
+- **No pause.** The cut does not block writes: bookings keep working during the extraction.
 
-`tests/integration/test_extraction_cut.py` lo demuestra con dos conexiones: una transacción abierta durante el lote *k* no aparece en *k*, el punto de control no pasa su xid y la fila aparece en *k+1* con su nueva versión; un cambio confirmado con `change_xid ≥ xmin` está en *k* y se relee en *k+1* con la misma versión; una cancelación real hecha por la API aparece en el lote siguiente.
+`tests/integration/test_extraction_cut.py` demonstrates it with two connections: a transaction open during batch *k* does not appear in *k*, the checkpoint does not pass its xid, and the row appears in *k+1* with its new version; a change committed with `change_xid ≥ xmin` is in *k* and is re-read in *k+1* with the same version; a real cancellation made through the API appears in the next batch.
 
-### 2.4 Carga histórica y transición al incremental
+### 2.4 Historical load and transition to incremental
 
-`mode=initial` lee todo bajo el snapshot `S0` y se rechaza si ya existe un punto de control. Los incrementales empiezan en `xmin(S0)`. Las escrituras que ocurren mientras se lee `S0` quedan fuera de `S0` y entran en el primer incremental; las que ya estaban confirmadas con xid en `[xmin(S0), xmax(S0))` se releen y se resuelven por versión. No hace falta detener el OLTP para la carga inicial.
+`mode=initial` reads everything under the snapshot `S0` and is refused if a checkpoint already exists. The incremental loads start at `xmin(S0)`. Writes that happen while `S0` is being read stay outside `S0` and enter the first incremental load; those already committed with an xid in `[xmin(S0), xmax(S0))` are re-read and resolved by version. There is no need to stop the OLTP for the initial load.
 
-## 3. Protocolo del lote
+## 3. Batch protocol
 
-### 3.1 Disposición en el lago
+### 3.1 Layout in the lake
 
 ```
-lake/<espacio>/raw/_incoming/<batch_id>/<fuente>/part-NNNNN.jsonl.gz   # escritura temporal
-lake/<espacio>/raw/<fuente>/batch_id=<batch_id>/part-NNNNN.jsonl.gz   # lote promovido
-lake/<espacio>/raw/<fuente>/batch_id=<batch_id>/_manifest.json
+lake/<space>/raw/_incoming/<batch_id>/<source>/part-NNNNN.jsonl.gz   # temporary write
+lake/<space>/raw/<source>/batch_id=<batch_id>/part-NNNNN.jsonl.gz   # promoted batch
+lake/<space>/raw/<source>/batch_id=<batch_id>/_manifest.json
 ```
 
-`batch_id` = `<modo>-<yyyymmddThhmmssZ>-<xmax del snapshot>` (por ejemplo `incremental-20261206T150000Z-48213`). Los lotes de prueba usan `fixture-<UTC>-<n>` y los del generador de rendimiento `perf-<UTC>-<n>`. Si el id ya existe (un reintento en el mismo segundo sin escrituras en el OLTP obtiene el mismo `xmax`), el extractor espera al segundo siguiente.
+`batch_id` = `<mode>-<yyyymmddThhmmssZ>-<snapshot xmax>` (for example `incremental-20261206T150000Z-48213`). Test batches use `fixture-<UTC>-<n>` and those of the performance generator use `perf-<UTC>-<n>`. If the id already exists (a retry in the same second without writes in the OLTP gets the same `xmax`), the extractor waits for the next second.
 
-Formato: JSON Lines comprimido con gzip, una fila de origen por línea. Las partes rotan cada 100 000 filas; cada parte se escribe con `mtime=0` en la cabecera gzip y su SHA-256 se calcula sobre los bytes comprimidos. Una fuente sin filas igual tiene un `part-00000.jsonl.gz` vacío, para que todos los lotes tengan la misma forma para Spark.
+Format: gzip-compressed JSON Lines, one source row per line. The parts rotate every 100,000 rows; each part is written with `mtime=0` in the gzip header and its SHA-256 is computed over the compressed bytes. A source without rows still has an empty `part-00000.jsonl.gz`, so every batch has the same shape for Spark.
 
-### 3.2 Manifiesto (`_manifest.json`)
+### 3.2 Manifest (`_manifest.json`)
 
-Cada fuente lleva una copia idéntica del manifiesto del lote completo:
+Each source carries an identical copy of the manifest of the whole batch:
 
 ```json
 {
@@ -104,58 +104,58 @@ Cada fuente lleva una copia idéntica del manifiesto del lote completo:
 }
 ```
 
-### 3.3 Estados en control (`raw_batch`)
+### 3.3 States in control (`raw_batch`)
 
 ```
 WRITING ──► COMPLETE ──► VALIDATED
-   │            └──────► FAILED      (no coincide con lo medido; el punto de control no se mueve)
-   └──► ABANDONED                    (el siguiente intento limpia sus restos)
+   │            └──────► FAILED      (does not match what was measured; the checkpoint does not move)
+   └──► ABANDONED                    (the next try cleans up its leftovers)
 ```
 
-| Paso | Qué hace |
+| Step | What it does |
 |---|---|
-| 1. Recuperación | Los lotes `WRITING` y los directorios huérfanos de `_incoming` pasan a `ABANDONED` (con la lista de lo borrado en `error`) y se eliminan sus restos, incluidas las fuentes que ya se hubieran promovido |
-| 2. Registro | `WRITING` con el snapshot, `xmin_from` y `xmin_to` |
-| 3. Escritura | Partes en `_incoming/<batch_id>/<fuente>/` con `fsync` de archivos y directorios, manifiesto en cada fuente |
-| 4. Promoción | `rename` de cada fuente a `raw/<fuente>/batch_id=<id>/` y `fsync` del directorio padre |
-| 5. Cierre | `COMPLETE` en control con conteos, archivos (nombre, filas, SHA-256) y ruta |
-| 6. Validación | Por lote `COMPLETE`, en orden de extracción: manifiestos legibles e idénticos entre fuentes, coherentes con control (modo, snapshot, ventana, versión de esquema, conteos), y por archivo SHA-256 y número de líneas medidos **desde disco**. Todo coincide → `VALIDATED` + punto de control; si no, `FAILED` con el motivo |
+| 1. Recovery | `WRITING` batches and orphan directories in `_incoming` become `ABANDONED` (with the list of what was deleted in `error`) and their leftovers are removed, including sources that had already been promoted |
+| 2. Registration | `WRITING` with the snapshot, `xmin_from` and `xmin_to` |
+| 3. Writing | Parts in `_incoming/<batch_id>/<source>/` with `fsync` of files and directories, manifest in every source |
+| 4. Promotion | `rename` of each source to `raw/<source>/batch_id=<id>/` and `fsync` of the parent directory |
+| 5. Closing | `COMPLETE` in control with counts, files (name, rows, SHA-256) and path |
+| 6. Validation | Per `COMPLETE` batch, in extraction order: readable manifests, identical across sources, consistent with control (mode, snapshot, window, schema version, counts), and per file the SHA-256 and the number of lines measured **from disk**. Everything matches → `VALIDATED` + checkpoint; otherwise `FAILED` with the reason |
 
-Con cinco fuentes no existe un único `rename` atómico; la señal de lote listo es el estado `COMPLETE`/`VALIDATED` en control, nunca la existencia de archivos. Spark solo lee lotes `VALIDATED`.
+With five sources there is no single atomic `rename`; the signal that a batch is ready is the `COMPLETE`/`VALIDATED` state in control, never the existence of files. Spark only reads `VALIDATED` batches.
 
-### 3.4 Punto de control (`extraction_checkpoint`)
+### 3.4 Checkpoint (`extraction_checkpoint`)
 
-Una fila por fuente con `last_batch_id`, `snapshot`, `snapshot_xmin` y `advanced_at`. Solo avanza hacia adelante y solo en la transacción que marca el lote `VALIDATED`; si el lote falla, el siguiente incremental vuelve a leer desde el mismo `xmin` y no se pierde nada.
+One row per source with `last_batch_id`, `snapshot`, `snapshot_xmin` and `advanced_at`. It only moves forward, and only in the transaction that marks the batch `VALIDATED`; if the batch fails, the next incremental load reads again from the same `xmin` and nothing is lost.
 
-## 4. Fallas, repetición e idempotencia
+## 4. Failures, repetition and idempotency
 
-| Situación | Resultado |
+| Situation | Result |
 |---|---|
-| Falla a mitad de escritura (`extract.after_n_rows:N`) o antes de promover (`extract.before_rename`) | El lote queda `WRITING`, nada promovido, sin punto de control. El reintento lo marca `ABANDONED`, borra sus restos y produce un lote nuevo `VALIDATED` con todas las filas |
-| Proceso terminado con `SIGKILL` a mitad de escritura | Igual que el caso anterior: el extractor nunca limpia "en caliente", así que una caída real y una falla inyectada siguen el mismo camino |
-| Archivo alterado en disco después de `COMPLETE` | La validación lo detecta (SHA-256 o conteo) → `FAILED`, el punto de control no se mueve |
-| Revalidar un lote `VALIDATED` | No hace nada (reintento seguro) |
-| Un lote se entrega dos veces (mismo contenido, otro id) | Spark descarta las versiones ya aplicadas: los hechos y los indicadores no cambian (CA3) |
-| Dos extracciones simultáneas | Imposible: el DAG tiene `max_active_runs=1` y un lease por espacio que todo job que escribe verifica ([DAG](dag.md)) |
+| Failure in the middle of writing (`extract.after_n_rows:N`) or before promotion (`extract.before_rename`) | The batch stays `WRITING`, nothing promoted, no checkpoint. The retry marks it `ABANDONED`, deletes its leftovers and produces a new `VALIDATED` batch with every row |
+| Process killed with `SIGKILL` in the middle of writing | Same as the previous case: the extractor never cleans up "hot", so a real crash and an injected failure follow the same path |
+| File altered on disk after `COMPLETE` | Validation detects it (SHA-256 or count) → `FAILED`, the checkpoint does not move |
+| Revalidating a `VALIDATED` batch | Does nothing (safe retry) |
+| A batch delivered twice (same content, another id) | Spark discards the versions already applied: the facts and the indicators do not change (CA3) |
+| Two simultaneous extractions | Impossible: the DAG has `max_active_runs=1` and a lease per space that every job that writes checks ([DAG](dag.md)) |
 
-Los puntos de falla solo se aceptan en los espacios `test` y `perf`; en `main` el job termina con código 2 sin crear lotes. Pruebas: `tests/integration/test_extraction_recovery.py` (fallas inyectadas, `SIGKILL`, lote alterado) y `tests/unit/test_raw_zone.py`.
+Fault points are only accepted in the `test` and `perf` spaces; in `main` the job ends with code 2 without creating batches. Tests: `tests/integration/test_extraction_recovery.py` (injected failures, `SIGKILL`, altered batch) and `tests/unit/test_raw_zone.py`.
 
-## 5. Cuentas de extracción
+## 5. Extraction accounts
 
-| Rol | Base | Privilegios | Sesión |
+| Role | Database | Privileges | Session |
 |---|---|---|---|
-| `sch_etl_extractor` | `medicitas_scheduler` | `CONNECT`, `USAGE` sobre `scheduling`, `SELECT` por columna exactamente según la sección 1, política permisiva `etl_extraction FOR SELECT … USING (true)` en las cuatro tablas; `NOBYPASSRLS`, sin escritura | `default_transaction_read_only = on`, `search_path = scheduling, app`, `statement_timeout = 120s`, `idle_in_transaction_session_timeout = 60s` |
-| `cat_etl_extractor` | `medicitas_catalog` | `CONNECT`, `USAGE` sobre `catalog`, `SELECT (id, tenant_id, name)` en `specialties` con su política `etl_extraction` | Igual, con `search_path = catalog, app` |
+| `sch_etl_extractor` | `medicitas_scheduler` | `CONNECT`, `USAGE` on `scheduling`, per-column `SELECT` exactly as in section 1, permissive policy `etl_extraction FOR SELECT … USING (true)` on the four tables; `NOBYPASSRLS`, no write access | `default_transaction_read_only = on`, `search_path = scheduling, app`, `statement_timeout = 120s`, `idle_in_transaction_session_timeout = 60s` |
+| `cat_etl_extractor` | `medicitas_catalog` | `CONNECT`, `USAGE` on `catalog`, `SELECT (id, tenant_id, name)` on `specialties` with its `etl_extraction` policy | Same, with `search_path = catalog, app` |
 
-La política propia permite leer todas las clínicas sin `app.tenant_id` y sin `BYPASSRLS`; las políticas `tenant_isolation` existentes siguen aplicando a todos los demás roles. Las contraseñas llegan por entorno (`SCH_ETL_EXTRACTOR_PASSWORD`, `CAT_ETL_EXTRACTOR_PASSWORD`).
+The dedicated policy allows reading every clinic without `app.tenant_id` and without `BYPASSRLS`; the existing `tenant_isolation` policies still apply to every other role. The passwords come from the environment (`SCH_ETL_EXTRACTOR_PASSWORD`, `CAT_ETL_EXTRACTOR_PASSWORD`).
 
-## 6. Comandos
+## 6. Commands
 
-Dentro de `airflow-scheduler` (o de `analytics-tests`); el DAG los ejecuta como tareas `extract_batch` y `validate_raw_batch`:
+Inside `airflow-scheduler` (or `analytics-tests`); the DAG runs them as the `extract_batch` and `validate_raw_batch` tasks:
 
 ```
 python -m medicitas_analytics.jobs.extract --mode initial|incremental [--env main|test|perf] [--fault-point extract.after_n_rows:100]
 python -m medicitas_analytics.jobs.validate_raw [--mode …] [--env …] [--batch-id <id>]
 ```
 
-Códigos de salida: 0 éxito; 1 falla transitoria (se reintenta); 2 configuración inválida; 3 error de datos o de estado (no se reintenta).
+Exit codes: 0 success; 1 transient failure (retried); 2 invalid configuration; 3 data or state error (not retried).
