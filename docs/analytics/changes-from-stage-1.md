@@ -4,15 +4,6 @@
 
 Stage 1 is identified by the `main` commit from which the `OLAP` branch starts:
 
-**`60ca257601c6a7272a25a4ebde809a470ac94a1b`** — *Separa el README en distintos archivos y los ubica en la carpeta `docs/` del proyecto.*
-
-```bash
-git merge-base main OLAP     # 60ca257601c6a7272a25a4ebde809a470ac94a1b
-git diff 60ca257..OLAP --stat
-```
-
-No tag was created: the Stage 1 defense already took place and the statement accepts identifying the version by commit. The increment of this stage is `git diff 60ca257..OLAP`.
-
 ## Summary
 
 The analytics layer lives in `analytics-plane/` (code, DAG, DDL, queries, Superset, tests) and in `docs/analytics/` (this documentation). On top of what existed in Stage 1 there are only **additive, minimal** changes to enable incremental extraction and to start the new stack with the same `docker compose up`. No TypeScript service changed, nor its tests, nor the Stage 1 documentation.
@@ -66,4 +57,4 @@ On a new database, Flyway applies them in natural order before the seeds. On an 
 
 ## 3. Stage 1 regression
 
-The Stage 1 Vitest suite (`npm test`: 93 unit tests and 98 integration tests, including concurrent booking, authentication with Keycloak, isolation between clinics, cache and resilience) was run with the full stack up after every change to the OLTP or to the compose file, and kept passing. Its JUnit reports are part of the CA8 evidence in [testing.md](testing.md).
+The Stage 1 Vitest suite (`npm test`: 93 unit tests and 98 integration tests, including concurrent booking, authentication with Keycloak, isolation between clinics, cache and resilience) was run with the full stack up after every change to the OLTP or to the compose file, and kept passing.
