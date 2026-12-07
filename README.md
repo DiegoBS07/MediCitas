@@ -111,7 +111,7 @@ docs/                design, route contract, multi-tenancy, isolation level and 
 
 ---
 
-## Analytics layer (Stage 2)
+## Analytics layer
 
 Batch OLAP layer (Airflow, PySpark, Parquet, Hive Metastore, Spark Thrift Server and Superset), started by the same `docker compose up`. Code in [`analytics-plane/`](analytics-plane/) and documentation in [`docs/analytics/`](docs/analytics/):
 
@@ -125,7 +125,7 @@ Batch OLAP layer (Airflow, PySpark, Parquet, Hive Metastore, Spark Thrift Server
 | [Requirement–test–evidence matrix](docs/analytics/testing.md) · [Performance](docs/analytics/performance-report.md) | Evidence for each requirement and the optimization experiment |
 | [Changes from Stage 1](docs/analytics/changes-from-stage-1.md) · [Limitations](docs/analytics/limitations.md) · [AI use](docs/ai-usage-declaration.md#stage-2-analytics-layer) | Increment over the Stage 1 commit, declared risks and the AI-use declaration |
 
-## Run the analytics layer (Stage 2)
+## Run the analytics layer
 
 Quick start of the whole stack (OLTP + analytics layer). The detailed procedure is in [`docs/analytics/operations.md`](docs/analytics/operations.md): incremental runs, reprocessing, execution spaces, the experiment, evaluator access and troubleshooting.
 
