@@ -4,9 +4,9 @@ MediCitas adds to its multi-tenant OLTP (8 TypeScript microservices, API gateway
 
 ## 1. Diagram
 
-![Architecture of the analytics layer](..\architecture\OLAP-Stage\SystemArchitectureMediCitas__V2.png)
+![Architecture of the analytics layer](../architecture/OLAP-Stage/SystemArchitectureMediCitas__V2.png)
 
-Editable source: [`SystemArchitectureMediCitas__V2.excalidraw`](..\architecture\OLAP-Stage\SystemArchitectureMediCitas__V2.excalidraw) (opens in [excalidraw.com](https://excalidraw.com) or with the Excalidraw extension for VS Code).
+Editable source: [`SystemArchitectureMediCitas__V2.excalidraw`](../architecture/OLAP-Stage/SystemArchitectureMediCitas__V2.excalidraw) (opens in [excalidraw.com](https://excalidraw.com) or with the Excalidraw extension for VS Code).
 
 ## 2. Path of a record
 
