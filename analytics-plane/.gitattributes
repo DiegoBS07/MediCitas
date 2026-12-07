@@ -1,0 +1,7 @@
+# Everything under analytics-plane/ is read inside Linux containers (shell, Python, Spark and Hive
+# configuration, SQL): force LF so a Windows checkout (core.autocrlf=true) never adds CR.
+* text=auto eol=lf
+*.png binary
+*.gz binary
+*.parquet binary
+*.jar binary

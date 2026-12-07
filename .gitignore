@@ -46,3 +46,22 @@ docs/architecture/adr
 docs/architecture/architecture-overview.md
 docs/architecture/decision-log.md
 
+# Context
+new-instructions/
+CLAUDE.md
+
+# Analytics plane (Python / Spark local artifacts; generated data never lives in the repository)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Local walkthrough scripts for recording the demo video (not part of the deliverable).
+scripts-video/
+
+# Evidence of the analytics plane: structured pipeline logs of a real run (re-included from logs/ above).
+!docs/analytics/evidence/logs/

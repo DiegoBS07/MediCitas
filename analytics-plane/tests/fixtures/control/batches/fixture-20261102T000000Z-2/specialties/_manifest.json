@@ -1,0 +1,63 @@
+{
+  "batch_id": "fixture-20261102T000000Z-2",
+  "mode": "fixture",
+  "schema_version": 1,
+  "created_at_utc": "2026-11-02T00:00:00+00:00",
+  "completed_at_utc": "2026-11-02T00:00:00+00:00",
+  "snapshot": "2:2:",
+  "xmin_from": "1",
+  "xmin_to": "2",
+  "sources": {
+    "appointments": {
+      "files": [
+        {
+          "name": "part-00000.jsonl.gz",
+          "records": 23,
+          "sha256": "7aaecb04478ab1f3569d4a4129028e3d1497511245fe985cf453938a4de99c75"
+        }
+      ],
+      "records": 23
+    },
+    "clinics": {
+      "files": [
+        {
+          "name": "part-00000.jsonl.gz",
+          "records": 3,
+          "sha256": "bbf4d63196ebf7cd5493e6626a154b26cfa2b40604d88b5e06853f36fdb404e8"
+        }
+      ],
+      "records": 3
+    },
+    "professionals": {
+      "files": [
+        {
+          "name": "part-00000.jsonl.gz",
+          "records": 6,
+          "sha256": "7dbcc70dfc9391161f8da5d6234290c2f6424e4ef0e8bc8dac047ef285ca26cd"
+        }
+      ],
+      "records": 6
+    },
+    "services": {
+      "files": [
+        {
+          "name": "part-00000.jsonl.gz",
+          "records": 6,
+          "sha256": "65c4b087fb121c0b3f7e0ec09742540c9eddf780b33e870992171a6e984b08de"
+        }
+      ],
+      "records": 6
+    },
+    "specialties": {
+      "files": [
+        {
+          "name": "part-00000.jsonl.gz",
+          "records": 6,
+          "sha256": "3f22c6c50ec8172167422f1f618c5e07393d81ea662fa93a6f88a957d2df7075"
+        }
+      ],
+      "records": 6
+    }
+  },
+  "status": "COMPLETE"
+}

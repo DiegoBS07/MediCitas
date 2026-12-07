@@ -16,3 +16,6 @@ tests
 # Demo and measurement tools run from the host, not inside any image.
 demo
 metrics
+# The analytics images build with analytics-plane/ as context (own .dockerignore); the OLTP images
+# never copy it, so it stays out of the root build context.
+analytics-plane

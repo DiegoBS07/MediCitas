@@ -1,0 +1,15 @@
+# Build context of the analytics images is analytics-plane/ (not the repository root), so the
+# OLTP sources and every node_modules folder stay out of it. Exclude local Python artifacts too.
+**/node_modules
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/*.egg-info
+**/.venv
+**/build
+**/dist
+**/spark-warehouse
+**/metastore_db
+**/derby.log
+**/.env
+**/.env.*

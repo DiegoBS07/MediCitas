@@ -1,0 +1,17 @@
+database_name: MediCitas Warehouse
+sqlalchemy_uri: ${SUPERSET_WAREHOUSE_URI}
+cache_timeout: null
+expose_in_sqllab: false
+allow_run_async: false
+allow_ctas: false
+allow_cvas: false
+allow_dml: false
+allow_file_upload: false
+extra:
+  metadata_params: {}
+  engine_params: {}
+  metadata_cache_timeout: {}
+  schemas_allowed_for_file_upload: []
+impersonate_user: false
+uuid: d92a5e42-7573-4689-875d-38541ff1e7f4
+version: 1.0.0

@@ -1,0 +1,8 @@
+{
+  "_comment": "Clinics of the OLTP demo seed (synthetic data, control-plane/tenant-management/seed). One Superset role clinic_<slug>, one RLS rule tenant_id = '<tenant_id>' and one account admin.<slug> per clinic (decisions D09.2, D09.3; section 4.4 of the traceability).",
+  "clinics": [
+    {"slug": "clinica-san-jose", "tenant_id": "10000000-0000-4000-8000-000000000001", "name": "Clínica San José"},
+    {"slug": "centro-medico-heredia", "tenant_id": "10000000-0000-4000-8000-000000000002", "name": "Centro Médico Heredia"},
+    {"slug": "clinica-del-istmo", "tenant_id": "10000000-0000-4000-8000-000000000003", "name": "Clínica del Istmo"}
+  ]
+}

@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="98" failures="0" errors="0" time="85.770785932">
+    <testsuite name="tests/acceptance/appointment-lifecycle.test.ts" timestamp="2026-12-06T18:42:42.161Z" hostname="docker-desktop" tests="17" failures="0" errors="0" skipped="0" time="3.158944601">
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF1–RF4: the run clinic was onboarded and configured through the API &gt; RF1: the clinic is active and its first admin is bound to it by the token" time="0.082490025">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF1–RF4: the run clinic was onboarded and configured through the API &gt; RF3/RF4: the service and the professional association are readable by reception" time="0.013478135">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF1–RF4: the run clinic was onboarded and configured through the API &gt; RF5: the weekly schedule keeps several blocks per day (split day)" time="0.006757566">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF7/RF8 availability &gt; RF7 lists 30-minute slots on the 15-minute grid inside both blocks; RF8 finds the professional" time="0.029926283">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF9–RF13: book, reschedule, cancel, outcome and the state machine &gt; RF9 grants a booking (201 + Location), with the duration taken from the service (I4)" time="0.179251542">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF9–RF13: book, reschedule, cancel, outcome and the state machine &gt; RF10 reschedules atomically: the old slot is freed and the new one taken in the same transaction" time="0.03582073">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF9–RF13: book, reschedule, cancel, outcome and the state machine &gt; RF13 rejects every transition out of a final state (rescheduled) with 409 INVALID_STATE_TRANSITION" time="0.021000363">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF9–RF13: book, reschedule, cancel, outcome and the state machine &gt; RF12 refuses an outcome before the start time (422 OUTCOME_BEFORE_START)" time="0.007860718">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF9–RF13: book, reschedule, cancel, outcome and the state machine &gt; RF11 cancels with reason and author, frees the slot, and a cancelled appointment cannot move again" time="0.025244193">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF9–RF13: book, reschedule, cancel, outcome and the state machine &gt; RF9 registers a new patient inside the booking (RF14 in the same operation)" time="0.225063452">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF9–RF13: book, reschedule, cancel, outcome and the state machine &gt; RF12 records the outcome once the start time has passed; RF13 forbids a second outcome" time="0.065803814">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF16, RF20, RF21: history, agenda and counts &gt; RF16 returns the patient history newest first with the status of each appointment" time="0.007267808">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF16, RF20, RF21: history, agenda and counts &gt; RF20 gives reception the clinic-wide day and forces professionals to their own agenda" time="0.017022943">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF16, RF20, RF21: history, agenda and counts &gt; RF21 counts the appointments of the day by status" time="0.006271362">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF5/RF6: blocks and schedule changes list conflicts and never cancel bookings &gt; RF6 withdraws availability, lists the booked appointment as a conflict, and is reversible" time="0.049663629">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF5/RF6: blocks and schedule changes list conflicts and never cancel bookings &gt; RF5 removing the working day lists the appointment as OUTSIDE_WORKING_HOURS; the professional may manage their own schedule" time="0.040053029">
+        </testcase>
+        <testcase classname="tests/acceptance/appointment-lifecycle.test.ts" name="RF2: role assignment and logical deactivation &gt; changes a role, deactivates the user and Keycloak stops issuing tokens to them" time="1.513422952">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/acceptance/audit.test.ts" timestamp="2026-12-06T18:42:42.179Z" hostname="docker-desktop" tests="11" failures="0" errors="0" skipped="0" time="1.285984527">
+        <testcase classname="tests/acceptance/audit.test.ts" name="RF18: every read and write of clinical notes is audited, including denied attempts &gt; records the author write and read, and the denied reads/writes of other users" time="0.092610582">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="RF18: every read and write of clinical notes is audited, including denied attempts &gt; never copies the clinical content into the log" time="0.005379923">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="RF18: patient contact data reads and writes are audited (user-management → outbox → scheduler) &gt; records the read of the patient record and the contact update with the request correlation id" time="0.325434076">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="RF19: queryable by the clinic admin only, with filters and pagination &gt; filters by user, by patient and by date range" time="0.027359628">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="RF19: queryable by the clinic admin only, with filters and pagination &gt; paginates with a keyset cursor without duplicates or gaps" time="0.022893842">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="RF19: queryable by the clinic admin only, with filters and pagination &gt; is forbidden to reception and professionals" time="0.002639814">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="I6: the audit log is append-only at engine level &gt; sch_clinic_admin (runtime) cannot UPDATE, DELETE or TRUNCATE audit rows" time="0.013821891">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="I6: the audit log is append-only at engine level &gt; sch_receptionist (runtime) cannot UPDATE, DELETE or TRUNCATE audit rows" time="0.00486932">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="I6: the audit log is append-only at engine level &gt; sch_professional (runtime) cannot UPDATE, DELETE or TRUNCATE audit rows" time="0.003764594">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="I6: the audit log is append-only at engine level &gt; sch_system (runtime) cannot UPDATE, DELETE or TRUNCATE audit rows" time="0.003299826">
+        </testcase>
+        <testcase classname="tests/acceptance/audit.test.ts" name="I6: the audit log is append-only at engine level &gt; not even the schema owner can rewrite history" time="0.02049057">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/acceptance/authorization.test.ts" timestamp="2026-12-06T18:42:42.189Z" hostname="docker-desktop" tests="9" failures="0" errors="0" skipped="0" time="0.676041364">
+        <testcase classname="tests/acceptance/authorization.test.ts" name="the 47 public routes against the permission matrix (RF17) &gt; covers every route of the catalog exactly once" time="0.001141602">
+        </testcase>
+        <testcase classname="tests/acceptance/authorization.test.ts" name="the 47 public routes against the permission matrix (RF17) &gt; answers 401 AUTHENTICATION_REQUIRED (with WWW-Authenticate) on every route without a token" time="0.040050319">
+        </testcase>
+        <testcase classname="tests/acceptance/authorization.test.ts" name="the 47 public routes against the permission matrix (RF17) &gt; enforces the matrix for platform_admin: 403 FORBIDDEN without the permission, never 401/403 with it" time="0.03343563">
+        </testcase>
+        <testcase classname="tests/acceptance/authorization.test.ts" name="the 47 public routes against the permission matrix (RF17) &gt; enforces the matrix for clinic_admin: 403 FORBIDDEN without the permission, never 401/403 with it" time="0.284372298">
+        </testcase>
+        <testcase classname="tests/acceptance/authorization.test.ts" name="the 47 public routes against the permission matrix (RF17) &gt; enforces the matrix for receptionist: 403 FORBIDDEN without the permission, never 401/403 with it" time="0.026272751">
+        </testcase>
+        <testcase classname="tests/acceptance/authorization.test.ts" name="the 47 public routes against the permission matrix (RF17) &gt; enforces the matrix for health_professional: 403 FORBIDDEN without the permission, never 401/403 with it" time="0.024186842">
+        </testcase>
+        <testcase classname="tests/acceptance/authorization.test.ts" name="token validation and the success path for the right role &gt; rejects malformed, tampered and unsigned tokens with 401 TOKEN_INVALID" time="0.0041028">
+        </testcase>
+        <testcase classname="tests/acceptance/authorization.test.ts" name="token validation and the success path for the right role &gt; works with a valid token of the right role (one representative route per role)" time="0.021634388">
+        </testcase>
+        <testcase classname="tests/acceptance/authorization.test.ts" name="token validation and the success path for the right role &gt; applies ownership beyond the role: a professional cannot manage another professional schedule" time="0.009904496">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/acceptance/availability-cache.test.ts" timestamp="2026-12-06T18:42:42.195Z" hostname="docker-desktop" tests="6" failures="0" errors="0" skipped="0" time="9.685545769">
+        <testcase classname="tests/acceptance/availability-cache.test.ts" name="RF7 cache: miss, hit and immediate invalidation (I7, I8) &gt; serves a MISS from PostgreSQL, then the same answer as a HIT from Redis" time="0.013866333">
+        </testcase>
+        <testcase classname="tests/acceptance/availability-cache.test.ts" name="RF7 cache: miss, hit and immediate invalidation (I7, I8) &gt; criterion 5: query, book one of the returned slots, query again → the slot is already taken (no TTL wait)" time="0.168153075">
+        </testcase>
+        <testcase classname="tests/acceptance/availability-cache.test.ts" name="RF7 cache: miss, hit and immediate invalidation (I7, I8) &gt; cancel and reschedule free the slot immediately and visibly (I7)" time="0.350774898">
+        </testcase>
+        <testcase classname="tests/acceptance/availability-cache.test.ts" name="RF7 cache: miss, hit and immediate invalidation (I7, I8) &gt; a calendar block and a catalog duration change are visible at once" time="0.600659947">
+        </testcase>
+        <testcase classname="tests/acceptance/availability-cache.test.ts" name="duplicated and out-of-order invalidation events never resurrect a stale view &gt; replays an AvailabilityChanged event twice (same messageId) and an older one after a newer booking" time="1.941046373">
+        </testcase>
+        <testcase classname="tests/acceptance/availability-cache.test.ts" name="Redis outage: degrade to PostgreSQL, never fake a hit &gt; answers X-Cache: BYPASS with correct data while Redis is down, and caches again once it is back" time="6.029446679">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/acceptance/invariants.test.ts" timestamp="2026-12-06T18:42:42.202Z" hostname="docker-desktop" tests="9" failures="0" errors="0" skipped="0" time="3.06118009">
+        <testcase classname="tests/acceptance/invariants.test.ts" name="I1: a professional never has two overlapping active appointments &gt; rejects overlapping starts with 409 SLOT_TAKEN and accepts the adjacent slot (half-open interval)" time="0.474516543">
+        </testcase>
+        <testcase classname="tests/acceptance/invariants.test.ts" name="I1: a professional never has two overlapping active appointments &gt; is enforced by the engine: a direct overlapping insert violates the exclusion constraint" time="0.015739763">
+        </testcase>
+        <testcase classname="tests/acceptance/invariants.test.ts" name="I2: a patient never has two overlapping active appointments in the clinic &gt; rejects the same patient with another professional at an overlapping time (409 PATIENT_OVERLAP)" time="0.251948312">
+        </testcase>
+        <testcase classname="tests/acceptance/invariants.test.ts" name="I2: a patient never has two overlapping active appointments in the clinic &gt; is enforced by the engine as well" time="0.01292653">
+        </testcase>
+        <testcase classname="tests/acceptance/invariants.test.ts" name="I3: every active appointment lies inside working hours and outside calendar blocks &gt; rejects starts outside the weekly blocks, misaligned, in the past or inside a calendar block (422)" time="0.716794091">
+        </testcase>
+        <testcase classname="tests/acceptance/invariants.test.ts" name="I3: every active appointment lies inside working hours and outside calendar blocks &gt; is enforced by the engine: a direct insert outside working hours is rejected" time="0.01062052">
+        </testcase>
+        <testcase classname="tests/acceptance/invariants.test.ts" name="I4: the duration is defined by the service and no operation alters it on its own &gt; refuses a client-sent end or duration (400)" time="0.006386507">
+        </testcase>
+        <testcase classname="tests/acceptance/invariants.test.ts" name="I4: the duration is defined by the service and no operation alters it on its own &gt; keeps the stored interval when the service duration changes later; a reschedule takes the duration from the service again" time="0.702589083">
+        </testcase>
+        <testcase classname="tests/acceptance/invariants.test.ts" name="I4: the duration is defined by the service and no operation alters it on its own &gt; is enforced by the engine: a direct insert whose interval differs from the service duration is rejected" time="0.00851845">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/acceptance/resilience.test.ts" timestamp="2026-12-06T18:42:42.212Z" hostname="docker-desktop" tests="4" failures="0" errors="0" skipped="0" time="55.9880474">
+        <testcase classname="tests/acceptance/resilience.test.ts" name="a saga participant goes down (RF9 never treats a timeout as a failure) &gt; completes the booking once catalog-service-management comes back within the saga deadline" time="7.582467197">
+        </testcase>
+        <testcase classname="tests/acceptance/resilience.test.ts" name="a saga participant goes down (RF9 never treats a timeout as a failure) &gt; compensates when the participant stays down past the deadline: nothing booked, slot free, late reply ignored" time="26.109797056">
+        </testcase>
+        <testcase classname="tests/acceptance/resilience.test.ts" name="RabbitMQ restart &gt; keeps local writes working through the outbox, delivers their events afterwards and the services reconnect" time="8.454121427">
+        </testcase>
+        <testcase classname="tests/acceptance/resilience.test.ts" name="Keycloak outage &gt; the gateway keeps validating already issued tokens with its cached keys and reports degraded readiness" time="13.383900052">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/acceptance/tenant-isolation.test.ts" timestamp="2026-12-06T18:42:42.216Z" hostname="docker-desktop" tests="11" failures="0" errors="0" skipped="0" time="1.450101766">
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="foreign ids in paths answer 404 RESOURCE_NOT_FOUND (existence is never revealed) &gt; reads of every resource type of clinic A from clinic 2" time="0.049571335">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="foreign ids in paths answer 404 RESOURCE_NOT_FOUND (existence is never revealed) &gt; a 404 for a foreign id is indistinguishable from a 404 for an id that does not exist anywhere" time="0.010934242">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="foreign ids in paths answer 404 RESOURCE_NOT_FOUND (existence is never revealed) &gt; per-patient and per-professional views return nothing instead of foreign data" time="0.034793024">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="list routes with manipulated parameters never include clinic A data &gt; lists of clinic 2 contain none of clinic A ids" time="0.010198036">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="list routes with manipulated parameters never include clinic A data &gt; rejects a tenantId smuggled in the query string or the body (400) and ignores tenant headers" time="0.018062234">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="list routes with manipulated parameters never include clinic A data &gt; a cursor taken from clinic A list does not open clinic A rows to clinic 2" time="0.008138212">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="foreign mutations are refused and leave clinic A untouched &gt; cancel, reschedule, outcome, note, patient update, schedule, block removal and user deactivation from clinic 2" time="0.302647591">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="foreign mutations are refused and leave clinic A untouched &gt; even a clinic admin of another clinic cannot read clinic A tenant record (control plane)" time="0.001846804">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="RabbitMQ messages with an altered tenant context &gt; a command carrying another tenant cannot reach clinic A data; the same command in clinic A context can" time="0.088638648">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="engine-level isolation (Row-Level Security) &gt; a runtime role under clinic 2 context sees zero clinic A rows even when filtering by clinic A id explicitly" time="0.019400624">
+        </testcase>
+        <testcase classname="tests/acceptance/tenant-isolation.test.ts" name="engine-level isolation (Row-Level Security) &gt; foreign rows are invisible to writes (USING) and rows for another tenant cannot be created (WITH CHECK)" time="0.005297542">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/concurrency/last-slot-race.test.ts" timestamp="2026-12-06T18:42:42.226Z" hostname="docker-desktop" tests="9" failures="0" errors="0" skipped="0" time="3.936731809">
+        <testcase classname="tests/concurrency/last-slot-race.test.ts" name="two receptionists race for the last slot (RF9, I1) &gt; round 1: exactly one booking is granted, the other gets 409 SLOT_TAKEN" time="0.267788522">
+        </testcase>
+        <testcase classname="tests/concurrency/last-slot-race.test.ts" name="two receptionists race for the last slot (RF9, I1) &gt; round 2: exactly one booking is granted, the other gets 409 SLOT_TAKEN" time="0.309971103">
+        </testcase>
+        <testcase classname="tests/concurrency/last-slot-race.test.ts" name="two receptionists race for the last slot (RF9, I1) &gt; round 3: exactly one booking is granted, the other gets 409 SLOT_TAKEN" time="0.18840361">
+        </testcase>
+        <testcase classname="tests/concurrency/last-slot-race.test.ts" name="two receptionists race for the last slot (RF9, I1) &gt; round 4: exactly one booking is granted, the other gets 409 SLOT_TAKEN" time="0.170272671">
+        </testcase>
+        <testcase classname="tests/concurrency/last-slot-race.test.ts" name="two receptionists race for the last slot (RF9, I1) &gt; round 5: exactly one booking is granted, the other gets 409 SLOT_TAKEN" time="0.180445399">
+        </testcase>
+        <testcase classname="tests/concurrency/last-slot-race.test.ts" name="two receptionists race for the last slot (RF9, I1) &gt; ten concurrent requests for one slot: one winner, nine SLOT_TAKEN, no duplicate" time="0.288596494">
+        </testcase>
+        <testcase classname="tests/concurrency/last-slot-race.test.ts" name="two receptionists race for the last slot (RF9, I1) &gt; never violates I1 across all rounds (database evidence)" time="0.018173765">
+        </testcase>
+        <testcase classname="tests/concurrency/last-slot-race.test.ts" name="other races &gt; one patient booked at the same time with two professionals: one wins, the other gets 409 PATIENT_OVERLAP (I2)" time="0.799250023">
+        </testcase>
+        <testcase classname="tests/concurrency/last-slot-race.test.ts" name="other races &gt; two reschedules into the same free slot: one succeeds atomically, the other keeps its original booking (RF10)" time="0.467272341">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/contract/contracts.test.ts" timestamp="2026-12-06T18:42:42.234Z" hostname="docker-desktop" tests="9" failures="0" errors="0" skipped="0" time="1.733351603">
+        <testcase classname="tests/contract/contracts.test.ts" name="REST error model (RFC 9457) and stable codes on every error class &gt; 400, 401, 403, 404, 405, 413, 415 and 422 are problem+json with the request correlation id" time="0.026354605">
+        </testcase>
+        <testcase classname="tests/contract/contracts.test.ts" name="REST error model (RFC 9457) and stable codes on every error class &gt; survives malformed input: broken JSON and malformed ids answer 400 and the services stay up" time="0.022788508">
+        </testcase>
+        <testcase classname="tests/contract/contracts.test.ts" name="REST error model (RFC 9457) and stable codes on every error class &gt; generates a correlation id when the client sends none or an invalid one" time="0.001913716">
+        </testcase>
+        <testcase classname="tests/contract/contracts.test.ts" name="RF9 distinguishes its three outcomes &gt; granted → 201 + Location; slot already taken → 409; invalid request → 400/422/404" time="0.613070351">
+        </testcase>
+        <testcase classname="tests/contract/contracts.test.ts" name="idempotency &gt; replays the original response for the same key and body, refuses a reused key with another body, requires the key" time="0.288641496">
+        </testcase>
+        <testcase classname="tests/contract/contracts.test.ts" name="idempotency &gt; honours an optional key on patient registration" time="0.017749018">
+        </testcase>
+        <testcase classname="tests/contract/contracts.test.ts" name="keyset pagination &gt; walks a list page by page without duplicates and validates limit and cursor" time="0.032270468">
+        </testcase>
+        <testcase classname="tests/contract/contracts.test.ts" name="messaging contract on the live broker &gt; AppointmentCreated is a v1 envelope of the run tenant, carries the HTTP correlation id and no personal data" time="0.129405949">
+        </testcase>
+        <testcase classname="tests/contract/contracts.test.ts" name="messaging contract on the live broker &gt; a platform-admin token cannot reach clinic data even though it is valid (no tenant in the token)" time="0.04734118">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/integration/shared-plane/database-transaction.test.ts" timestamp="2026-12-06T18:42:42.243Z" hostname="docker-desktop" tests="7" failures="0" errors="0" skipped="0" time="0.261161441">
+        <testcase classname="tests/integration/shared-plane/database-transaction.test.ts" name="withTransaction &gt; switches to the actor role and tenant only for the transaction" time="0.018709151">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/database-transaction.test.ts" name="withTransaction &gt; sees no rows without a tenant context (RLS rejects absent context)" time="0.001591028">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/database-transaction.test.ts" name="withTransaction &gt; uses the requested isolation level explicitly" time="0.001199559">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/database-transaction.test.ts" name="withTransaction &gt; replays the transaction on serialization failures and deadlocks" time="0.136724148">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/database-transaction.test.ts" name="withTransaction &gt; gives up with CONCURRENCY_CONFLICT after the retry budget" time="0.098609071">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/database-transaction.test.ts" name="withTransaction &gt; never retries business violations and rolls them back" time="0.00128257">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/database-transaction.test.ts" name="withTransaction &gt; rejects role names that are not plain identifiers before touching the database" time="0.00091208">
+        </testcase>
+    </testsuite>
+    <testsuite name="tests/integration/shared-plane/messaging-reliability.test.ts" timestamp="2026-12-06T18:42:42.249Z" hostname="docker-desktop" tests="6" failures="0" errors="0" skipped="0" time="4.533695562">
+        <testcase classname="tests/integration/shared-plane/messaging-reliability.test.ts" name="consumer reliability &gt; delivers a confirmed message once and ACKs it after the handler resolves" time="0.615795581">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/messaging-reliability.test.ts" name="consumer reliability &gt; retries transient failures through the delayed tiers, then succeeds" time="0.69108733">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/messaging-reliability.test.ts" name="consumer reliability &gt; dead-letters after the retry budget and calls onExhausted (e.g. to send a failed reply)" time="0.857613801">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/messaging-reliability.test.ts" name="consumer reliability &gt; dead-letters permanent failures immediately (no retry)" time="0.830338604">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/messaging-reliability.test.ts" name="consumer reliability &gt; rejects invalid envelopes, spoofed producers, forbidden actors and unknown versions before the handler" time="1.256271913">
+        </testcase>
+        <testcase classname="tests/integration/shared-plane/messaging-reliability.test.ts" name="consumer reliability &gt; applies a duplicated message once (inbox) and returns the stored reply on the duplicate" time="0.225681321">
+        </testcase>
+    </testsuite>
+</testsuites>
